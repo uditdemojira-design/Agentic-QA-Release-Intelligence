@@ -1,0 +1,243 @@
+import Database from 'better-sqlite3';
+import fs from 'fs';
+import path from 'path';
+import { config } from '../config.js';
+
+let dbInstance = null;
+
+/**
+ * Initializes and returns the singleton SQLite database connection.
+ * Creates all required tables if they do not already exist.
+ * @returns {import('better-sqlite3').Database}
+ */
+export function getDb() {
+  if (dbInstance) {
+    return dbInstance;
+  }
+
+  const dbDir = path.dirname(config.dbPath);
+  if (!fs.existsSync(dbDir)) {
+    fs.mkdirSync(dbDir, { recursive: true });
+  }
+
+  dbInstance = new Database(config.dbPath);
+  dbInstance.pragma('journal_mode = WAL');
+  dbInstance.pragma('foreign_keys = ON');
+
+  initializeSchema(dbInstance);
+  seedDefaultSettings(dbInstance);
+
+  return dbInstance;
+}
+
+/**
+ * Creates all application tables.
+ * @param {import('better-sqlite3').Database} db
+ */
+function initializeSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS workflow_runs (
+      id TEXT PRIMARY KEY,
+      release_id TEXT NOT NULL,
+      requirement TEXT NOT NULL,
+      target_url TEXT NOT NULL,
+      environment TEXT NOT NULL DEFAULT 'local-docker',
+      status TEXT NOT NULL DEFAULT 'Pending',
+      current_stage TEXT NOT NULL DEFAULT 'test_design',
+      agent_states TEXT NOT NULL DEFAULT '{}',
+      started_at TEXT NOT NULL,
+      completed_at TEXT,
+      duration_ms INTEGER DEFAULT 0,
+      ai_used INTEGER DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS agent_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id TEXT NOT NULL,
+      agent_name TEXT NOT NULL,
+      status TEXT NOT NULL,
+      message TEXT NOT NULL,
+      details TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS test_cases (
+      id TEXT PRIMARY KEY,
+      run_id TEXT NOT NULL,
+      code TEXT NOT NULL,
+      scenario TEXT NOT NULL,
+      description TEXT NOT NULL,
+      preconditions TEXT,
+      steps TEXT NOT NULL,
+      expected_result TEXT NOT NULL,
+      test_type TEXT NOT NULL,
+      priority TEXT NOT NULL,
+      automation_feasibility TEXT NOT NULL,
+      approval_status TEXT NOT NULL DEFAULT 'Pending',
+      source TEXT NOT NULL DEFAULT 'ai',
+      edited_by_human INTEGER DEFAULT 0,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS test_executions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id TEXT NOT NULL,
+      suite_type TEXT NOT NULL,
+      test_name TEXT NOT NULL,
+      category TEXT,
+      endpoint TEXT,
+      method TEXT,
+      status TEXT NOT NULL,
+      status_code INTEGER,
+      duration_ms INTEGER DEFAULT 0,
+      expected_result TEXT,
+      actual_result TEXT,
+      assertions TEXT,
+      request_payload TEXT,
+      response_payload TEXT,
+      error_details TEXT,
+      screenshot_path TEXT,
+      trace_path TEXT,
+      executed_at TEXT NOT NULL,
+      FOREIGN KEY (run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS defects (
+      id TEXT PRIMARY KEY,
+      run_id TEXT NOT NULL,
+      execution_id INTEGER,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      reproduction_steps TEXT NOT NULL,
+      expected_result TEXT NOT NULL,
+      actual_result TEXT NOT NULL,
+      severity TEXT NOT NULL,
+      priority TEXT NOT NULL,
+      classification TEXT NOT NULL,
+      confidence_score REAL NOT NULL DEFAULT 0,
+      suggested_action TEXT,
+      evidence_ref TEXT,
+      source TEXT NOT NULL DEFAULT 'ai',
+      approval_status TEXT NOT NULL DEFAULT 'Pending',
+      reclassified_to TEXT,
+      reviewer_notes TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS approvals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id TEXT NOT NULL,
+      checkpoint TEXT NOT NULL,
+      ai_recommendation TEXT,
+      human_decision TEXT NOT NULL,
+      reviewer_name TEXT NOT NULL DEFAULT 'QA Lead',
+      comments TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS release_decisions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id TEXT NOT NULL,
+      verdict TEXT NOT NULL,
+      confidence_score REAL NOT NULL,
+      score_breakdown TEXT NOT NULL,
+      blockers TEXT NOT NULL,
+      risk_radar TEXT NOT NULL,
+      reasoning TEXT NOT NULL,
+      ai_used INTEGER DEFAULT 0,
+      human_status TEXT NOT NULL DEFAULT 'Pending',
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS ai_evaluations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id TEXT NOT NULL,
+      agent_name TEXT NOT NULL,
+      model TEXT NOT NULL,
+      latency_ms INTEGER DEFAULT 0,
+      prompt_tokens INTEGER DEFAULT 0,
+      output_tokens INTEGER DEFAULT 0,
+      status TEXT NOT NULL,
+      notes TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
+    );
+  `);
+}
+
+/**
+ * Seeds default application settings if not present.
+ * @param {import('better-sqlite3').Database} db
+ */
+function seedDefaultSettings(db) {
+  const now = new Date().toISOString();
+  const defaults = {
+    targetUrl: config.defaultTargetUrl,
+    environment: config.defaultEnvironment,
+    geminiModel: config.geminiModel,
+    browser: 'chromium',
+    headless: String(config.playwrightHeadless),
+    timeoutMs: String(config.playwrightTimeoutMs),
+    minApiTests: '15',
+    minUiTests: '10',
+  };
+
+  const insert = db.prepare(
+    'INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES (?, ?, ?)'
+  );
+
+  const tx = db.transaction(() => {
+    for (const [key, value] of Object.entries(defaults)) {
+      insert.run(key, value, now);
+    }
+  });
+  tx();
+}
+
+/**
+ * Returns all settings as a plain key-value object.
+ * @returns {Record<string, string>}
+ */
+export function getSettingsMap() {
+  const db = getDb();
+  const rows = db.prepare('SELECT key, value FROM settings').all();
+  const map = {};
+  for (const row of rows) {
+    map[row.key] = row.value;
+  }
+  return map;
+}
+
+/**
+ * Updates one or more settings in SQLite.
+ * @param {Record<string, string>} updates
+ */
+export function updateSettingsMap(updates) {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const upsert = db.prepare(`
+    INSERT INTO settings (key, value, updated_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+  `);
+
+  const tx = db.transaction(() => {
+    for (const [key, value] of Object.entries(updates)) {
+      if (value !== undefined && value !== null) {
+        upsert.run(key, String(value), now);
+      }
+    }
+  });
+  tx();
+}

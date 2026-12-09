@@ -1,0 +1,220 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { Menu, RefreshCw, CircleDot } from 'lucide-react';
+import { api } from './api/client';
+import { Sidebar, NAV_ITEMS } from './components/Sidebar';
+import { ToastContainer } from './components/Toast';
+import { OverviewPage } from './pages/OverviewPage';
+import { WorkflowPage } from './pages/WorkflowPage';
+import { TestDesignPage } from './pages/TestDesignPage';
+import { ApiTestingPage } from './pages/ApiTestingPage';
+import { UiAutomationPage } from './pages/UiAutomationPage';
+import { DefectsPage } from './pages/DefectsPage';
+import { ReleaseReadinessPage } from './pages/ReleaseReadinessPage';
+import { HistoryPage } from './pages/HistoryPage';
+import { AnalyticsPage } from './pages/AnalyticsPage';
+import { SettingsPage } from './pages/SettingsPage';
+
+export default function App() {
+  const [activePage, setActivePage] = useState('overview');
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [health, setHealth] = useState({ geminiConfigured: false, targetReachable: false });
+  const [dashboard, setDashboard] = useState(null);
+  const [activeRunId, setActiveRunId] = useState(null);
+  const [loadingDash, setLoadingDash] = useState(true);
+  const [toasts, setToasts] = useState([]);
+
+  const toast = useCallback((message, type = 'info') => {
+    const id = Date.now() + Math.random();
+    setToasts((prev) => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4500);
+  }, []);
+
+  const refreshHealth = useCallback(async () => {
+    try {
+      const h = await api.getHealth();
+      setHealth(h);
+    } catch {
+      // Backend unreachable
+    }
+  }, []);
+
+  const refreshDashboard = useCallback(async (runIdOverride) => {
+    try {
+      const targetId = runIdOverride ?? activeRunId;
+      const d = await api.getDashboard(targetId);
+      setDashboard(d);
+      if (!targetId && d?.activeRun?.id) {
+        setActiveRunId(d.activeRun.id);
+      }
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setLoadingDash(false);
+    }
+  }, [activeRunId, toast]);
+
+  useEffect(() => {
+    refreshHealth();
+    refreshDashboard();
+  }, []);
+
+  const handleSelectRun = (id) => {
+    setActiveRunId(id);
+    refreshDashboard(id);
+  };
+
+  const activeNavLabel = NAV_ITEMS.find((n) => n.id === activePage)?.label || 'Overview';
+
+  return (
+    <div className="min-h-screen bg-[#070B14] text-slate-100 flex">
+      <Sidebar
+        activePage={activePage}
+        onNavigate={setActivePage}
+        geminiConfigured={health.geminiConfigured}
+        mobileOpen={mobileOpen}
+        onCloseMobile={() => setMobileOpen(false)}
+      />
+
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Header */}
+        <header className="h-16 px-4 lg:px-6 border-b border-slate-800/80 bg-[#090E1A]/90 backdrop-blur-sm flex items-center justify-between gap-4 sticky top-0 z-20">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              onClick={() => setMobileOpen(true)}
+              className="lg:hidden p-2 rounded-lg bg-slate-800/70 text-slate-300"
+              aria-label="Open navigation"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-bold text-slate-100 truncate">
+                Agentic QA Release Intelligence — {activeNavLabel}
+              </h1>
+              <p className="text-[11px] text-slate-400 truncate hidden sm:block">
+                From Requirement to Release Decision • Powered by AI Agents & Playwright
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            {/* Target AUT status pill */}
+            <div
+              className={`hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border ${
+                health.targetReachable
+                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                  : 'bg-red-500/10 text-red-400 border-red-500/30'
+              }`}
+              title={health.targetUrl || 'Target Application'}
+            >
+              <CircleDot className="w-3 h-3" />
+              <span>{health.targetReachable ? 'AUT Online' : 'AUT Offline'}</span>
+            </div>
+
+            {/* Active Run Selector */}
+            {dashboard?.runs?.length > 0 && (
+              <select
+                value={activeRunId || ''}
+                onChange={(e) => handleSelectRun(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg bg-[#0D1322] border border-slate-700 text-xs text-slate-200 max-w-[160px]"
+              >
+                {dashboard.runs.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.release_id}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button
+              onClick={() => {
+                refreshHealth();
+                refreshDashboard();
+              }}
+              className="p-2 rounded-lg bg-[#0D1322] hover:bg-slate-800 border border-slate-700 text-slate-300"
+              title="Refresh data"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          </div>
+        </header>
+
+        {/* Main Workspace */}
+        <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto">
+          {activePage === 'overview' && (
+            <OverviewPage
+              dashboard={dashboard}
+              loading={loadingDash}
+              onNavigate={setActivePage}
+              onSelectRun={handleSelectRun}
+            />
+          )}
+          {activePage === 'workflow' && (
+            <WorkflowPage
+              activeRunId={activeRunId}
+              onSelectRun={handleSelectRun}
+              onRefreshDashboard={refreshDashboard}
+              geminiConfigured={health.geminiConfigured}
+              toast={toast}
+              onNavigate={setActivePage}
+            />
+          )}
+          {activePage === 'test-design' && (
+            <TestDesignPage
+              activeRunId={activeRunId}
+              onRefreshDashboard={refreshDashboard}
+              geminiConfigured={health.geminiConfigured}
+              toast={toast}
+            />
+          )}
+          {activePage === 'api-testing' && (
+            <ApiTestingPage
+              activeRunId={activeRunId}
+              onRefreshDashboard={refreshDashboard}
+              toast={toast}
+            />
+          )}
+          {activePage === 'ui-automation' && (
+            <UiAutomationPage
+              activeRunId={activeRunId}
+              onRefreshDashboard={refreshDashboard}
+              toast={toast}
+            />
+          )}
+          {activePage === 'defects' && (
+            <DefectsPage
+              activeRunId={activeRunId}
+              onRefreshDashboard={refreshDashboard}
+              toast={toast}
+            />
+          )}
+          {activePage === 'release' && (
+            <ReleaseReadinessPage
+              activeRunId={activeRunId}
+              onRefreshDashboard={refreshDashboard}
+              toast={toast}
+            />
+          )}
+          {activePage === 'history' && (
+            <HistoryPage
+              activeRunId={activeRunId}
+              onSelectRun={handleSelectRun}
+              onNavigate={setActivePage}
+              toast={toast}
+            />
+          )}
+          {activePage === 'analytics' && <AnalyticsPage toast={toast} />}
+          {activePage === 'settings' && (
+            <SettingsPage onRefreshHealth={refreshHealth} toast={toast} />
+          )}
+        </main>
+      </div>
+
+      <ToastContainer
+        toasts={toasts}
+        onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+      />
+    </div>
+  );
+}

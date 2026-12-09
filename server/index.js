@@ -19,10 +19,23 @@ import {
   approveReleaseCheckpoint,
 } from './services/orchestrator.js';
 
+const allowedOrigins = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4000',
+  ...(process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim()) : []),
+];
+
 const app = express();
 app.use(
   cors({
-    origin: ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4000'],
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(null, true);
+      }
+    },
     credentials: true,
   })
 );
@@ -661,6 +674,21 @@ app.get('/api/reports/:runId/:type', (req, res) => {
     res.status(404).json({ error: err.message });
   }
 });
+
+/**
+ * Optional production static hosting (used on Render when SERVE_STATIC=true).
+ * Disabled locally so http://localhost:4000 stays strictly API-only.
+ */
+if (process.env.SERVE_STATIC === 'true') {
+  const clientDist = path.join(config.rootDir, 'client', 'dist');
+  if (fs.existsSync(clientDist)) {
+    app.use(express.static(clientDist));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api')) return next();
+      res.sendFile(path.join(clientDist, 'index.html'));
+    });
+  }
+}
 
 /**
  * Backend API Root Information

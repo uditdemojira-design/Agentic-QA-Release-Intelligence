@@ -1,4 +1,9 @@
-export const BACKEND_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
+const isLocalBrowser =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+export const BACKEND_URL =
+  import.meta.env.VITE_API_URL ?? (isLocalBrowser ? 'http://localhost:4000' : '');
 const API_BASE = `${BACKEND_URL}/api`;
 
 async function request(path, options = {}) {

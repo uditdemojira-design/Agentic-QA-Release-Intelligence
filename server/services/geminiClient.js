@@ -3,35 +3,128 @@ import { config } from '../config.js';
 import { getSettingsMap } from '../db/database.js';
 
 /**
- * Checks whether a Gemini API key is configured on the server.
- * Note: An optional runtime override can be stored in process.env.GEMINI_API_KEY
- * via the server Settings endpoint (never sent back to the frontend).
+ * Returns the active AI provider ('groq' or 'gemini') based on settings/env.
+ * Auto-selects 'groq' if GROQ_API_KEY is set and GEMINI_API_KEY is not.
+ * @returns {'gemini' | 'groq'}
+ */
+export function getActiveAiProvider() {
+  const settings = getSettingsMap();
+  const explicit = settings.aiProvider || process.env.AI_PROVIDER;
+  if (explicit === 'groq' || explicit === 'gemini') {
+    return explicit;
+  }
+  if (process.env.GROQ_API_KEY && !(process.env.GEMINI_API_KEY || config.geminiApiKey)) {
+    return 'groq';
+  }
+  return 'gemini';
+}
+
+/**
+ * Checks whether the active AI provider has an API key configured on the server.
  * @returns {boolean}
  */
 export function isGeminiConfigured() {
+  const provider = getActiveAiProvider();
+  if (provider === 'groq') {
+    return Boolean(process.env.GROQ_API_KEY);
+  }
   return Boolean(process.env.GEMINI_API_KEY || config.geminiApiKey);
 }
 
 /**
- * Invokes Google Gemini with a structured prompt and expects JSON output.
- * Explicitly reports availability, latency, and token usage.
+ * Invokes the configured AI provider (Google Gemini or Groq OpenAI-compatible API)
+ * with a structured prompt and expects JSON output.
  * Never fabricates AI responses when the API key is missing or the call fails.
  *
  * @param {Object} params
  * @param {string} params.systemInstruction
  * @param {string} params.prompt
  * @param {Object} [params.responseSchema]
- * @returns {Promise<{
- *   ok: boolean,
- *   data: any,
- *   model: string,
- *   latencyMs: number,
- *   promptTokens: number,
- *   outputTokens: number,
- *   error?: string
- * }>}
  */
 export async function callGeminiStructured({ systemInstruction, prompt, responseSchema }) {
+  const provider = getActiveAiProvider();
+  if (provider === 'groq') {
+    return callGroqStructured({ systemInstruction, prompt });
+  }
+  return callGoogleGeminiStructured({ systemInstruction, prompt, responseSchema });
+}
+
+async function callGroqStructured({ systemInstruction, prompt }) {
+  const apiKey = process.env.GROQ_API_KEY || '';
+  const settings = getSettingsMap();
+  const model = settings.groqModel || process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+
+  if (!apiKey) {
+    return {
+      ok: false,
+      data: null,
+      model,
+      latencyMs: 0,
+      promptTokens: 0,
+      outputTokens: 0,
+      error: 'GROQ_API_KEY is not configured on the server. Add it in Render Env Vars or Settings.',
+    };
+  }
+
+  const startedAt = Date.now();
+  try {
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.2,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: `${systemInstruction}\nAlways respond with valid JSON only.` },
+          { role: 'user', content: prompt },
+        ],
+      }),
+    });
+
+    const latencyMs = Date.now() - startedAt;
+    const json = await res.json();
+    if (!res.ok) {
+      return {
+        ok: false,
+        data: null,
+        model,
+        latencyMs,
+        promptTokens: 0,
+        outputTokens: 0,
+        error: json.error?.message || `Groq API returned HTTP ${res.status}`,
+      };
+    }
+
+    const rawText = json.choices?.[0]?.message?.content || '{}';
+    const parsed = JSON.parse(rawText);
+    const usage = json.usage || {};
+
+    return {
+      ok: true,
+      data: parsed,
+      model,
+      latencyMs,
+      promptTokens: usage.prompt_tokens || 0,
+      outputTokens: usage.completion_tokens || 0,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      data: null,
+      model,
+      latencyMs: Date.now() - startedAt,
+      promptTokens: 0,
+      outputTokens: 0,
+      error: err instanceof Error ? err.message : 'Unknown Groq API error',
+    };
+  }
+}
+
+async function callGoogleGeminiStructured({ systemInstruction, prompt, responseSchema }) {
   const apiKey = process.env.GEMINI_API_KEY || config.geminiApiKey;
   const settings = getSettingsMap();
   const model = settings.geminiModel || config.geminiModel;
@@ -44,7 +137,7 @@ export async function callGeminiStructured({ systemInstruction, prompt, response
       latencyMs: 0,
       promptTokens: 0,
       outputTokens: 0,
-      error: 'GEMINI_API_KEY is not configured on the server. Set it in .env or Settings to enable AI agents.',
+      error: 'GEMINI_API_KEY is not configured on the server. Set it in .env, Render, or Settings.',
     };
   }
 

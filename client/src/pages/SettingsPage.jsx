@@ -6,8 +6,11 @@ export function SettingsPage({ onRefreshHealth, toast }) {
   const [form, setForm] = useState({
     targetUrl: 'http://localhost:3000',
     environment: 'local-docker',
+    aiProvider: 'gemini',
     geminiModel: 'gemini-2.5-flash',
+    groqModel: 'llama-3.3-70b-versatile',
     geminiApiKey: '',
+    groqApiKey: '',
     browser: 'chromium',
     headless: 'true',
     timeoutMs: '30000',
@@ -96,7 +99,9 @@ export function SettingsPage({ onRefreshHealth, toast }) {
             )}
           </div>
           <div className="enterprise-card p-4 flex items-center justify-between">
-            <span className="text-xs text-slate-300">Google Gemini API</span>
+            <span className="text-xs text-slate-300">
+              AI Provider ({health.aiProvider === 'groq' ? 'Groq Llama 3.3' : 'Google Gemini'})
+            </span>
             {health.geminiConfigured ? (
               <span className="inline-flex items-center gap-1 text-xs text-emerald-400 font-semibold">
                 <CheckCircle2 className="w-4 h-4" /> Configured
@@ -134,24 +139,47 @@ export function SettingsPage({ onRefreshHealth, toast }) {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
-            <label className="text-slate-400 block mb-1">Gemini Model</label>
+            <label className="text-slate-400 block mb-1">AI Provider</label>
+            <select
+              value={form.aiProvider}
+              onChange={(e) => setForm({ ...form, aiProvider: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg bg-[#070B14] border border-slate-700 text-slate-100"
+            >
+              <option value="groq">Groq (Free Open-Source Llama 3.3)</option>
+              <option value="gemini">Google Gemini</option>
+            </select>
+          </div>
+          <div>
+            <label className="text-slate-400 block mb-1">
+              {form.aiProvider === 'groq' ? 'Groq Model' : 'Gemini Model'}
+            </label>
             <input
-              value={form.geminiModel}
-              onChange={(e) => setForm({ ...form, geminiModel: e.target.value })}
+              value={form.aiProvider === 'groq' ? form.groqModel : form.geminiModel}
+              onChange={(e) =>
+                form.aiProvider === 'groq'
+                  ? setForm({ ...form, groqModel: e.target.value })
+                  : setForm({ ...form, geminiModel: e.target.value })
+              }
               className="w-full px-3 py-2 rounded-lg bg-[#070B14] border border-slate-700 text-slate-100"
             />
           </div>
           <div>
             <label className="text-slate-400 block mb-1">
-              Set Gemini API Key (Server Memory Only)
+              {form.aiProvider === 'groq'
+                ? 'Groq API Key (gsk_...)'
+                : 'Gemini API Key'}
             </label>
             <input
               type="password"
-              value={form.geminiApiKey}
-              onChange={(e) => setForm({ ...form, geminiApiKey: e.target.value })}
-              placeholder={form.geminiConfigured ? '•••••••• (Configured)' : 'Paste Gemini API key...'}
+              value={form.aiProvider === 'groq' ? form.groqApiKey : form.geminiApiKey}
+              onChange={(e) =>
+                form.aiProvider === 'groq'
+                  ? setForm({ ...form, groqApiKey: e.target.value })
+                  : setForm({ ...form, geminiApiKey: e.target.value })
+              }
+              placeholder={form.geminiConfigured ? '•••••••• (Configured)' : 'Paste API key...'}
               className="w-full px-3 py-2 rounded-lg bg-[#070B14] border border-slate-700 text-slate-100"
             />
           </div>

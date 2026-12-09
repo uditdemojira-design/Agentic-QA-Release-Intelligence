@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { config } from './config.js';
 import { getDb, getSettingsMap, updateSettingsMap } from './db/database.js';
-import { isGeminiConfigured } from './services/geminiClient.js';
+import { isGeminiConfigured, getActiveAiProvider } from './services/geminiClient.js';
 import { evaluateDeterministicReleaseGate } from './services/releaseRules.js';
 import { buildReport } from './services/reportGenerator.js';
 import {
@@ -76,8 +76,10 @@ app.get('/api/health', async (_req, res) => {
     ok: true,
     serverTime: new Date().toISOString(),
     sqlite: 'connected',
+    aiProvider: getActiveAiProvider(),
     geminiConfigured: isGeminiConfigured(),
     geminiModel: settings.geminiModel || config.geminiModel,
+    groqModel: settings.groqModel || 'llama-3.3-70b-versatile',
     targetUrl,
     targetReachable,
     targetStatus,
@@ -644,18 +646,23 @@ app.get('/api/settings', (_req, res) => {
   const settings = getSettingsMap();
   res.json({
     ...settings,
+    aiProvider: getActiveAiProvider(),
     geminiConfigured: isGeminiConfigured(),
   });
 });
 
 app.put('/api/settings', (req, res) => {
-  const { geminiApiKey, ...rest } = req.body || {};
+  const { geminiApiKey, groqApiKey, ...rest } = req.body || {};
   if (typeof geminiApiKey === 'string' && geminiApiKey.trim().length > 0) {
     process.env.GEMINI_API_KEY = geminiApiKey.trim();
+  }
+  if (typeof groqApiKey === 'string' && groqApiKey.trim().length > 0) {
+    process.env.GROQ_API_KEY = groqApiKey.trim();
   }
   updateSettingsMap(rest);
   res.json({
     ...getSettingsMap(),
+    aiProvider: getActiveAiProvider(),
     geminiConfigured: isGeminiConfigured(),
   });
 });

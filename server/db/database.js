@@ -185,7 +185,9 @@ function seedDefaultSettings(db) {
   const defaults = {
     targetUrl: config.defaultTargetUrl,
     environment: config.defaultEnvironment,
+    aiProvider: process.env.AI_PROVIDER || (process.env.GROQ_API_KEY ? 'groq' : 'gemini'),
     geminiModel: config.geminiModel,
+    groqModel: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
     browser: 'chromium',
     headless: String(config.playwrightHeadless),
     timeoutMs: String(config.playwrightTimeoutMs),

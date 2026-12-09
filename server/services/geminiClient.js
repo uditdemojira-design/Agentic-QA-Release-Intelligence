@@ -52,7 +52,7 @@ export async function callGeminiStructured({ systemInstruction, prompt, response
 async function callGroqStructured({ systemInstruction, prompt }) {
   const apiKey = process.env.GROQ_API_KEY || '';
   const settings = getSettingsMap();
-  const model = settings.groqModel || process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+  let model = settings.groqModel || process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
 
   if (!apiKey) {
     return {
@@ -68,26 +68,23 @@ async function callGroqStructured({ systemInstruction, prompt }) {
 
   const startedAt = Date.now();
   try {
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: `${systemInstruction}\nAlways respond with valid JSON only.` },
-          { role: 'user', content: prompt },
-        ],
-      }),
-    });
+    let attempt = await sendGroqChat({ apiKey, model, systemInstruction, prompt });
+
+    // If the configured model is unavailable on this Groq account, auto-discover an available chat model
+    if (
+      !attempt.ok &&
+      attempt.error &&
+      (attempt.error.includes('does not exist') || attempt.error.includes('not have access'))
+    ) {
+      const fallbackModel = await discoverAvailableGroqModel(apiKey);
+      if (fallbackModel && fallbackModel !== model) {
+        model = fallbackModel;
+        attempt = await sendGroqChat({ apiKey, model, systemInstruction, prompt });
+      }
+    }
 
     const latencyMs = Date.now() - startedAt;
-    const json = await res.json();
-    if (!res.ok) {
+    if (!attempt.ok) {
       return {
         ok: false,
         data: null,
@@ -95,21 +92,17 @@ async function callGroqStructured({ systemInstruction, prompt }) {
         latencyMs,
         promptTokens: 0,
         outputTokens: 0,
-        error: json.error?.message || `Groq API returned HTTP ${res.status}`,
+        error: attempt.error,
       };
     }
 
-    const rawText = json.choices?.[0]?.message?.content || '{}';
-    const parsed = JSON.parse(rawText);
-    const usage = json.usage || {};
-
     return {
       ok: true,
-      data: parsed,
+      data: attempt.data,
       model,
       latencyMs,
-      promptTokens: usage.prompt_tokens || 0,
-      outputTokens: usage.completion_tokens || 0,
+      promptTokens: attempt.promptTokens,
+      outputTokens: attempt.outputTokens,
     };
   } catch (err) {
     return {
@@ -121,6 +114,67 @@ async function callGroqStructured({ systemInstruction, prompt }) {
       outputTokens: 0,
       error: err instanceof Error ? err.message : 'Unknown Groq API error',
     };
+  }
+}
+
+async function sendGroqChat({ apiKey, model, systemInstruction, prompt }) {
+  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.2,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: `${systemInstruction}\nAlways respond with valid JSON only.` },
+        { role: 'user', content: prompt },
+      ],
+    }),
+  });
+
+  const json = await res.json();
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: json.error?.message || `Groq API returned HTTP ${res.status}`,
+    };
+  }
+
+  const rawText = json.choices?.[0]?.message?.content || '{}';
+  const parsed = JSON.parse(rawText);
+  const usage = json.usage || {};
+  return {
+    ok: true,
+    data: parsed,
+    promptTokens: usage.prompt_tokens || 0,
+    outputTokens: usage.completion_tokens || 0,
+  };
+}
+
+async function discoverAvailableGroqModel(apiKey) {
+  try {
+    const res = await fetch('https://api.groq.com/openai/v1/models', {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    const ids = (json.data || []).map((m) => m.id).filter(Boolean);
+    const preferred = [
+      'llama-3.1-8b-instant',
+      'llama-3.3-70b-versatile',
+      'meta-llama/llama-4-scout-17b-16e-instruct',
+      'openai/gpt-oss-120b',
+      'qwen/qwen3-32b',
+    ];
+    for (const p of preferred) {
+      if (ids.includes(p)) return p;
+    }
+    return ids.find((id) => !id.includes('whisper') && !id.includes('guard')) || null;
+  } catch {
+    return null;
   }
 }
 

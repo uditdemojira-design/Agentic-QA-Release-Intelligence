@@ -10,7 +10,7 @@ const reporters = [
   ['html', { outputFolder: htmlOutputDir, open: 'never' }],
   ['json', { outputFile: process.env.PLAYWRIGHT_JSON_OUTPUT_NAME || 'test-results/results.json' }],
 ];
-if (process.env.QA_UI_LIVE_FILE) {
+if (process.env.QA_UI_LIVE_FILE || process.env.QA_API_LIVE_FILE) {
   reporters.push(['./automation/reporters/liveUiReporter.js']);
 }
 

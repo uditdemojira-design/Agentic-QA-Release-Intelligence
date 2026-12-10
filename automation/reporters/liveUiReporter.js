@@ -8,7 +8,7 @@ import path from 'path';
  */
 class LiveUiReporter {
   constructor() {
-    this.liveFile = process.env.QA_UI_LIVE_FILE || '';
+    this.liveFile = process.env.QA_UI_LIVE_FILE || process.env.QA_API_LIVE_FILE || '';
     this.tests = new Map();
   }
 

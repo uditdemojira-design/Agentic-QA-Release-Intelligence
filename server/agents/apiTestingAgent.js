@@ -21,6 +21,10 @@ export async function runApiTestingAgent({ runId, targetUrl }) {
 
   const resultsFile = path.join(runArtifactsDir, 'api-results.json');
   const playwrightJsonReport = path.join(runArtifactsDir, 'playwright-api-report.json');
+  const liveFilePath = path.join(runArtifactsDir, 'api-live-status.json');
+  if (fs.existsSync(liveFilePath)) {
+    fs.unlinkSync(liveFilePath);
+  }
 
   // Clear previous API executions for this run if re-executed
   db.prepare("DELETE FROM test_executions WHERE run_id = ? AND suite_type = 'api'").run(runId);
@@ -39,6 +43,7 @@ export async function runApiTestingAgent({ runId, targetUrl }) {
       QA_RUN_ID: runId,
       QA_API_RESULTS_FILE: resultsFile,
       PLAYWRIGHT_JSON_OUTPUT_NAME: playwrightJsonReport,
+      QA_API_LIVE_FILE: liveFilePath,
     },
   });
 

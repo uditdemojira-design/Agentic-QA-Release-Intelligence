@@ -345,6 +345,7 @@ app.get('/api/workflows/:id', (req, res) => {
     .all(run.id);
 
   let liveUiTests = [];
+  let liveApiTests = [];
   const parsedStates = JSON.parse(run.agent_states || '{}');
   if (parsedStates.uiAutomation === 'Running') {
     const liveFile = path.join(config.artifactsDir, 'runs', run.id, 'ui', 'ui-live-status.json');
@@ -353,6 +354,16 @@ app.get('/api/workflows/:id', (req, res) => {
         liveUiTests = JSON.parse(fs.readFileSync(liveFile, 'utf-8'));
       } catch {
         liveUiTests = [];
+      }
+    }
+  }
+  if (parsedStates.apiTesting === 'Running') {
+    const liveApiFile = path.join(config.artifactsDir, 'runs', run.id, 'api', 'api-live-status.json');
+    if (fs.existsSync(liveApiFile)) {
+      try {
+        liveApiTests = JSON.parse(fs.readFileSync(liveApiFile, 'utf-8'));
+      } catch {
+        liveApiTests = [];
       }
     }
   }
@@ -366,6 +377,7 @@ app.get('/api/workflows/:id', (req, res) => {
     testCases,
     executions,
     liveUiTests,
+    liveApiTests,
     defects,
     bugTickets,
     approvals,

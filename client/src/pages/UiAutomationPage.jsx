@@ -169,7 +169,7 @@ export function UiAutomationPage({ activeRunId, onRefreshDashboard, initialStatu
         </span>
       </div>
 
-      {isUiRunning && !livePreviewError && (
+      {isUiRunning && (
         <div className="enterprise-card p-4">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-purple-300 flex items-center gap-2">
@@ -180,23 +180,32 @@ export function UiAutomationPage({ activeRunId, onRefreshDashboard, initialStatu
               <span className="text-[11px] text-slate-400">
                 Updates automatically after each E2E step
               </span>
-              <button
-                type="button"
-                onClick={() => setExpandedLivePreview(true)}
-                className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-medium inline-flex items-center gap-1"
-              >
-                <Maximize2 className="w-3 h-3 text-cyan-400" /> Fullscreen View
-              </button>
+              {!livePreviewError && (
+                <button
+                  type="button"
+                  onClick={() => setExpandedLivePreview(true)}
+                  className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-medium inline-flex items-center gap-1"
+                >
+                  <Maximize2 className="w-3 h-3 text-cyan-400" /> Fullscreen View
+                </button>
+              )}
             </div>
           </div>
-          <img
-            src={`/api/artifacts/runs/${activeRunId}/ui/live-latest.png?t=${livePreviewTs}`}
-            alt="Live Chromium Viewport"
-            onClick={() => setExpandedLivePreview(true)}
-            onError={() => setLivePreviewError(true)}
-            className="w-full max-h-72 object-contain rounded-lg border border-slate-800 bg-black cursor-pointer hover:border-purple-500/40 transition-colors"
-            title="Click to expand fullscreen"
-          />
+          {!livePreviewError ? (
+            <img
+              src={`/api/artifacts/runs/${activeRunId}/ui/live-latest.png?t=${livePreviewTs}`}
+              alt="Live Chromium Viewport"
+              onClick={() => setExpandedLivePreview(true)}
+              onError={() => setLivePreviewError(true)}
+              className="w-full max-h-72 object-contain rounded-lg border border-slate-800 bg-black cursor-pointer hover:border-purple-500/40 transition-colors"
+              title="Click to expand fullscreen"
+            />
+          ) : (
+            <div className="h-36 rounded-lg border border-slate-800 bg-[#070B14] flex flex-col items-center justify-center text-xs text-slate-400">
+              <Loader2 className="w-5 h-5 text-purple-400 animate-spin mb-2" />
+              Capturing initial Chromium viewport frame...
+            </div>
+          )}
         </div>
       )}
 

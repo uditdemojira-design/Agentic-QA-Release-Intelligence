@@ -56,8 +56,12 @@ export function ApiTestingPage({ activeRunId, onRefreshDashboard, initialStatusF
   if (loading && !data) return <LoadingSkeleton rows={3} />;
 
   const apiTests = (data?.executions || []).filter((e) => e.suite_type === 'api');
+  const liveApiTests = data?.liveApiTests || [];
+  const activeApiRows = isApiRunning && liveApiTests.length > 0 ? liveApiTests : apiTests;
   const filtered =
-    statusFilter === 'all' ? apiTests : apiTests.filter((t) => t.status === statusFilter);
+    statusFilter === 'all'
+      ? activeApiRows
+      : activeApiRows.filter((t) => String(t.status).toLowerCase() === statusFilter);
 
   const handleRun = async () => {
     setRunning(true);
@@ -137,7 +141,12 @@ export function ApiTestingPage({ activeRunId, onRefreshDashboard, initialStatusF
           ))}
         </div>
         <span className="text-xs text-slate-400">
-          {apiTests.filter((t) => t.status === 'passed').length}/{apiTests.length} passed
+          {isApiRunning && (
+            <span className="inline-flex items-center gap-1.5 text-blue-300 mr-3">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Live API Execution...
+            </span>
+          )}
+          {activeApiRows.filter((t) => t.status === 'passed').length}/{activeApiRows.length} passed
         </span>
       </div>
 

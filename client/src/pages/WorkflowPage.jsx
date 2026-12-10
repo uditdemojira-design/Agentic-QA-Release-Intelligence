@@ -51,6 +51,16 @@ export function WorkflowPage({
     loadRun(activeRunId);
   }, [activeRunId]);
 
+  // Auto-poll every 3s while any stage is actively running
+  useEffect(() => {
+    if (!activeRunId || runDetail?.run?.status !== 'Running') return;
+    const timer = setInterval(() => {
+      loadRun(activeRunId);
+      onRefreshDashboard(activeRunId);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [activeRunId, runDetail?.run?.status]);
+
   const handleStartNewRun = async () => {
     setBusyStage('create');
     try {
@@ -80,6 +90,29 @@ export function WorkflowPage({
       }
       await loadRun(activeRunId);
       onRefreshDashboard();
+    } catch (err) {
+      toast(err.message, 'error');
+      await loadRun(activeRunId);
+    } finally {
+      setBusyStage('');
+    }
+  };
+
+  const runAutomatedPipeline = async () => {
+    if (!activeRunId || busyStage) return;
+    setBusyStage('pipeline');
+    try {
+      toast('Running API Suite → UI Suite → Defect Triage → Release Gate...', 'info');
+      await api.runApiSuite(activeRunId);
+      await loadRun(activeRunId);
+      await api.runUiSuite(activeRunId);
+      await loadRun(activeRunId);
+      await api.runDefectTriage(activeRunId);
+      await loadRun(activeRunId);
+      await api.evaluateRelease(activeRunId);
+      await loadRun(activeRunId);
+      onRefreshDashboard(activeRunId);
+      toast('Automated pipeline completed! Ready for final QA Lead sign-off.', 'success');
     } catch (err) {
       toast(err.message, 'error');
       await loadRun(activeRunId);
@@ -125,6 +158,20 @@ export function WorkflowPage({
               )}
               New Workflow Run
             </button>
+            {states.testDesign === 'Completed' && (
+              <button
+                onClick={runAutomatedPipeline}
+                disabled={Boolean(busyStage)}
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+              >
+                {busyStage === 'pipeline' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Play className="w-3.5 h-3.5" />
+                )}
+                {busyStage === 'pipeline' ? 'Running Pipeline...' : 'Run Full Pipeline'}
+              </button>
+            )}
           </div>
         </div>
 

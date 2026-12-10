@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 const targetUrl = process.env.TARGET_APP_URL || 'http://localhost:3000';
 const headless = process.env.PLAYWRIGHT_HEADLESS !== 'false';
-const timeout = Number(process.env.PLAYWRIGHT_TIMEOUT_MS) || 30000;
+const timeout = Number(process.env.PLAYWRIGHT_TIMEOUT_MS) || 45000;
 const htmlOutputDir = process.env.PLAYWRIGHT_HTML_OUTPUT_DIR || 'playwright-report';
 
 export default defineConfig({
@@ -25,6 +25,6 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
     video: 'off',
-    actionTimeout: 10000,
+    actionTimeout: 15000,
   },
 });

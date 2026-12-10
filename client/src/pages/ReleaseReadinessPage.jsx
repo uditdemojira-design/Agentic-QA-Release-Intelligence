@@ -111,6 +111,12 @@ export function ReleaseReadinessPage({ activeRunId, onRefreshDashboard, toast })
           >
             <Download className="w-3.5 h-3.5" /> Release Report
           </a>
+          <button
+            onClick={() => window.print()}
+            className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700 inline-flex items-center gap-1.5"
+          >
+            Print / PDF
+          </button>
           <a
             href={`/api/reports/${activeRunId}/ai-evaluation?format=html`}
             className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700 inline-flex items-center gap-1.5"

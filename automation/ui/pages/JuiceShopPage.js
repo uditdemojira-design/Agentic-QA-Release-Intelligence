@@ -39,12 +39,16 @@ export class JuiceShopPage {
   }
 
   async register({ email, password, securityAnswer = 'QA' }) {
-    await this.page.goto('/#/register');
+    await this.page.goto('/#/register', { waitUntil: 'domcontentloaded' });
     await this.dismissBanners();
+    await this.page.locator('#emailControl').waitFor({ state: 'visible', timeout: 15000 });
     await this.page.locator('#emailControl').fill(email);
     await this.page.locator('#passwordControl').fill(password);
     await this.page.locator('#repeatPasswordControl').fill(password);
-    await this.page.locator('mat-select[name="securityQuestion"]').click();
+    const secSelect = this.page.locator('mat-select[name="securityQuestion"], mat-select').first();
+    await secSelect.waitFor({ state: 'visible', timeout: 15000 });
+    await secSelect.click();
+    await this.page.locator('mat-option').first().waitFor({ state: 'visible', timeout: 10000 });
     await this.page.locator('mat-option').first().click();
     await this.page.locator('#securityAnswerControl').fill(securityAnswer);
     await this.page.locator('#registerButton').click();

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Menu, RefreshCw, CircleDot } from 'lucide-react';
 import { api } from './api/client';
 import { Sidebar, NAV_ITEMS } from './components/Sidebar';
@@ -19,9 +19,30 @@ export default function App() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [health, setHealth] = useState({ geminiConfigured: false, targetReachable: false });
   const [dashboard, setDashboard] = useState(null);
-  const [activeRunId, setActiveRunId] = useState(null);
+  const [activeRunId, setActiveRunId] = useState(() => {
+    try {
+      return localStorage.getItem('agentic_qa_active_run_id') || null;
+    } catch {
+      return null;
+    }
+  });
+  const activeRunIdRef = useRef(activeRunId);
   const [loadingDash, setLoadingDash] = useState(true);
   const [toasts, setToasts] = useState([]);
+
+  const updateActiveRunId = useCallback((id) => {
+    activeRunIdRef.current = id;
+    setActiveRunId(id);
+    try {
+      if (id) {
+        localStorage.setItem('agentic_qa_active_run_id', id);
+      } else {
+        localStorage.removeItem('agentic_qa_active_run_id');
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const toast = useCallback((message, type = 'info') => {
     const id = Date.now() + Math.random();
@@ -42,28 +63,30 @@ export default function App() {
 
   const refreshDashboard = useCallback(async (runIdOverride) => {
     try {
-      const targetId = runIdOverride ?? activeRunId;
+      const targetId = runIdOverride !== undefined ? runIdOverride : activeRunIdRef.current;
       const d = await api.getDashboard(targetId);
       setDashboard(d);
-      if (!targetId && d?.activeRun?.id) {
-        setActiveRunId(d.activeRun.id);
+      if (d?.activeRun?.id && d.activeRun.id !== activeRunIdRef.current) {
+        updateActiveRunId(d.activeRun.id);
+      } else if (!d?.hasData && activeRunIdRef.current) {
+        updateActiveRunId(null);
       }
     } catch (err) {
       toast(err.message, 'error');
     } finally {
       setLoadingDash(false);
     }
-  }, [activeRunId, toast]);
+  }, [toast, updateActiveRunId]);
 
   useEffect(() => {
     refreshHealth();
     refreshDashboard();
-  }, []);
+  }, [refreshHealth, refreshDashboard]);
 
-  const handleSelectRun = (id) => {
-    setActiveRunId(id);
+  const handleSelectRun = useCallback((id) => {
+    updateActiveRunId(id);
     refreshDashboard(id);
-  };
+  }, [updateActiveRunId, refreshDashboard]);
 
   const activeNavLabel = NAV_ITEMS.find((n) => n.id === activePage)?.label || 'Overview';
 

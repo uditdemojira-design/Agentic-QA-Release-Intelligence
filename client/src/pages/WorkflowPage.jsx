@@ -61,7 +61,6 @@ export function WorkflowPage({
       onSelectRun(created.id);
       toast(`Created workflow run ${created.release_id}`, 'success');
       await loadRun(created.id);
-      onRefreshDashboard();
     } catch (err) {
       toast(err.message, 'error');
     } finally {

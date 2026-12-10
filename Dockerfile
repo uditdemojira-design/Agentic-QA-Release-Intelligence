@@ -1,13 +1,13 @@
-FROM mcr.microsoft.com/playwright:v1.65.2-noble
+FROM node:20-bookworm-slim
 
 WORKDIR /app
 
-# Ensure native build tools are available for better-sqlite3 if prebuild is unavailable
-RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
-
-# Install backend + Playwright dependencies
+# Install backend + Playwright dependencies (Node 20 has prebuilt better-sqlite3 binaries)
 COPY package.json ./
 RUN npm install --no-audit --no-fund
+
+# Install Chromium and all required Linux system dependencies matching installed Playwright version
+RUN npx playwright install --with-deps chromium
 
 # Install and build React frontend
 COPY client/package.json ./client/

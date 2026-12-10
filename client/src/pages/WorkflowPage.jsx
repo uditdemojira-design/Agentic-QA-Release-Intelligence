@@ -7,10 +7,15 @@ import {
   ShieldCheck,
   Terminal,
   AlertCircle,
+  FileText,
+  X,
+  ExternalLink,
+  Square,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
 import { WorkflowPipeline } from '../components/WorkflowPipeline';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 
 const DEFAULT_REQUIREMENT = `Verify OWASP Juice Shop core e-commerce release:
 1. New user registration with email, password, and security question.
@@ -32,6 +37,8 @@ export function WorkflowPage({
   const [runDetail, setRunDetail] = useState(null);
   const [busyStage, setBusyStage] = useState('');
   const [allowBaseline, setAllowBaseline] = useState(!geminiConfigured);
+  const [inspectedAgent, setInspectedAgent] = useState(null);
+  const [confirmTerminate, setConfirmTerminate] = useState(false);
 
   useEffect(() => {
     setAllowBaseline(!geminiConfigured);
@@ -51,15 +58,16 @@ export function WorkflowPage({
     loadRun(activeRunId);
   }, [activeRunId]);
 
-  // Auto-poll every 3s while any stage is actively running
+  // Auto-poll every 1.5s while any stage is actively running
   useEffect(() => {
-    if (!activeRunId || runDetail?.run?.status !== 'Running') return;
+    const isRunning = Boolean(busyStage) || runDetail?.run?.status === 'Running';
+    if (!activeRunId || !isRunning) return;
     const timer = setInterval(() => {
       loadRun(activeRunId);
       onRefreshDashboard(activeRunId);
-    }, 3000);
+    }, 1500);
     return () => clearInterval(timer);
-  }, [activeRunId, runDetail?.run?.status]);
+  }, [activeRunId, busyStage, runDetail?.run?.status]);
 
   const handleStartNewRun = async () => {
     setBusyStage('create');
@@ -69,8 +77,21 @@ export function WorkflowPage({
         releaseId: releaseId.trim() || undefined,
       });
       onSelectRun(created.id);
-      toast(`Created workflow run ${created.release_id}`, 'success');
+      toast(`Created ${created.release_id} — starting Test Design Agent...`, 'info');
       await loadRun(created.id);
+
+      setBusyStage('design');
+      const designRes = await api.runTestDesign(created.id, !geminiConfigured);
+      if (designRes?.ok === false && designRes?.error) {
+        toast(designRes.error, 'warning');
+      } else {
+        toast(
+          `Test Design completed (${designRes.testCasesCount} cases). Review & approve at Checkpoint 1.`,
+          'success'
+        );
+      }
+      await loadRun(created.id);
+      onRefreshDashboard(created.id);
     } catch (err) {
       toast(err.message, 'error');
     } finally {
@@ -99,20 +120,32 @@ export function WorkflowPage({
   };
 
   const runAutomatedPipeline = async () => {
-    if (!activeRunId || busyStage) return;
+    if (!activeRunId) return;
     setBusyStage('pipeline');
     try {
-      toast('Running API Suite → UI Suite → Defect Triage → Release Gate...', 'info');
-      await api.runApiSuite(activeRunId);
+      toast('Running API Suite → UI Suite → Defect Triage...', 'info');
+      const apiRes = await api.runApiSuite(activeRunId);
       await loadRun(activeRunId);
-      await api.runUiSuite(activeRunId);
+      if (apiRes?.terminated) return;
+
+      const uiRes = await api.runUiSuite(activeRunId);
       await loadRun(activeRunId);
-      await api.runDefectTriage(activeRunId);
+      if (uiRes?.terminated) return;
+
+      const triageRes = await api.runDefectTriage(activeRunId);
       await loadRun(activeRunId);
+      if (triageRes?.defectsCreated > 0) {
+        onRefreshDashboard(activeRunId);
+        toast(
+          `Found ${triageRes.defectsCreated} defect(s). Review & confirm at Checkpoint 2.`,
+          'warning'
+        );
+        return;
+      }
       await api.evaluateRelease(activeRunId);
       await loadRun(activeRunId);
       onRefreshDashboard(activeRunId);
-      toast('Automated pipeline completed! Ready for final QA Lead sign-off.', 'success');
+      toast('Pipeline completed! Ready for final QA Lead sign-off (Checkpoint 3).', 'success');
     } catch (err) {
       toast(err.message, 'error');
       await loadRun(activeRunId);
@@ -123,6 +156,24 @@ export function WorkflowPage({
 
   const run = runDetail?.run;
   const states = run?.agent_states || {};
+  const isActivelyRunning =
+    Boolean(busyStage) ||
+    run?.status === 'Running' ||
+    Object.values(states).some((s) => s === 'Running');
+
+  const handleTerminate = async () => {
+    setConfirmTerminate(false);
+    if (!activeRunId) return;
+    try {
+      await api.terminateWorkflow(activeRunId, 'Execution terminated by QA Lead');
+      setBusyStage('');
+      toast('Workflow execution terminated.', 'warning');
+      await loadRun(activeRunId);
+      onRefreshDashboard(activeRunId);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -158,7 +209,7 @@ export function WorkflowPage({
               )}
               New Workflow Run
             </button>
-            {states.testDesign === 'Completed' && (
+            {states.testDesign === 'Completed' && !isActivelyRunning && (
               <button
                 onClick={runAutomatedPipeline}
                 disabled={Boolean(busyStage)}
@@ -170,6 +221,15 @@ export function WorkflowPage({
                   <Play className="w-3.5 h-3.5" />
                 )}
                 {busyStage === 'pipeline' ? 'Running Pipeline...' : 'Run Full Pipeline'}
+              </button>
+            )}
+            {isActivelyRunning && activeRunId && (
+              <button
+                onClick={() => setConfirmTerminate(true)}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+                Terminate Execution
               </button>
             )}
           </div>
@@ -196,7 +256,7 @@ export function WorkflowPage({
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>
-                  Gemini API key is not configured. AI agents will report unavailable; you can enable the deterministic non-AI baseline for Test Design.
+                  Groq AI API key is not configured. AI agents will report unavailable; you can enable the deterministic non-AI baseline for Test Design.
                 </span>
               </div>
               <label className="flex items-center gap-2 shrink-0 cursor-pointer">
@@ -217,6 +277,15 @@ export function WorkflowPage({
               title="Test Design Agent"
               state={states.testDesign}
               busy={busyStage === 'design'}
+              onStop={() => setConfirmTerminate(true)}
+              onInspect={() =>
+                setInspectedAgent({
+                  key: 'testDesign',
+                  title: 'Test Design Agent',
+                  logMatch: 'Test Design',
+                  targetPage: 'test-design',
+                })
+              }
               onRun={() =>
                 runStage(
                   'design',
@@ -228,14 +297,16 @@ export function WorkflowPage({
                 states.testDesign === 'Awaiting Human Approval' && (
                   <div className="flex gap-1.5 mt-2">
                     <button
-                      onClick={() =>
-                        runStage(
+                      onClick={async () => {
+                        await runStage(
                           'cp1',
                           (id) => api.approveDesign(id, { decision: 'Approved' }),
-                          'Checkpoint 1 Approved!'
-                        )
-                      }
-                      className="flex-1 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-[11px] font-semibold text-white"
+                          'Checkpoint 1 Approved! Starting automated execution...'
+                        );
+                        await runAutomatedPipeline();
+                      }}
+                      disabled={Boolean(busyStage)}
+                      className="flex-1 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-[11px] font-semibold text-white"
                     >
                       Approve Suite
                     </button>
@@ -254,8 +325,17 @@ export function WorkflowPage({
               step="2"
               title="API Testing Agent"
               state={states.apiTesting}
-              busy={busyStage === 'api'}
+              busy={busyStage === 'api' || (busyStage === 'pipeline' && states.apiTesting === 'Running')}
               disabled={states.testDesign !== 'Completed'}
+              onStop={() => setConfirmTerminate(true)}
+              onInspect={() =>
+                setInspectedAgent({
+                  key: 'apiTesting',
+                  title: 'API Testing Agent',
+                  logMatch: 'API Testing',
+                  targetPage: 'api-testing',
+                })
+              }
               onRun={() =>
                 runStage('api', api.runApiSuite, 'Playwright API suite execution finished.')
               }
@@ -265,8 +345,17 @@ export function WorkflowPage({
               step="3"
               title="UI Automation Agent"
               state={states.uiAutomation}
-              busy={busyStage === 'ui'}
+              busy={busyStage === 'ui' || (busyStage === 'pipeline' && states.uiAutomation === 'Running')}
               disabled={states.testDesign !== 'Completed'}
+              onStop={() => setConfirmTerminate(true)}
+              onInspect={() =>
+                setInspectedAgent({
+                  key: 'uiAutomation',
+                  title: 'UI Automation Agent',
+                  logMatch: 'UI Automation',
+                  targetPage: 'ui-automation',
+                })
+              }
               onRun={() =>
                 runStage('ui', api.runUiSuite, 'Playwright UI E2E suite execution finished.')
               }
@@ -276,9 +365,18 @@ export function WorkflowPage({
               step="4"
               title="Defect Triage Agent"
               state={states.defectTriage}
-              busy={busyStage === 'triage'}
+              busy={busyStage === 'triage' || (busyStage === 'pipeline' && states.defectTriage === 'Running')}
               disabled={
                 states.apiTesting !== 'Completed' && states.uiAutomation !== 'Completed'
+              }
+              onStop={() => setConfirmTerminate(true)}
+              onInspect={() =>
+                setInspectedAgent({
+                  key: 'defectTriage',
+                  title: 'Defect Triage Agent',
+                  logMatch: 'Defect Triage',
+                  targetPage: 'defects',
+                })
               }
               onRun={() =>
                 runStage('triage', api.runDefectTriage, 'Defect Triage Agent finished.')
@@ -287,14 +385,20 @@ export function WorkflowPage({
                 states.defectTriage === 'Awaiting Human Approval' && (
                   <div className="flex gap-1.5 mt-2">
                     <button
-                      onClick={() =>
-                        runStage(
+                      onClick={async () => {
+                        await runStage(
                           'cp2',
                           (id) => api.completeTriageReview(id, {}),
-                          'Checkpoint 2 Defect Review Confirmed!'
-                        )
-                      }
-                      className="flex-1 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-[11px] font-semibold text-white"
+                          'Checkpoint 2 Confirmed! Evaluating Release Gate...'
+                        );
+                        await runStage(
+                          'release',
+                          api.evaluateRelease,
+                          'Release Readiness evaluated. Awaiting final sign-off.'
+                        );
+                      }}
+                      disabled={Boolean(busyStage)}
+                      className="flex-1 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-[11px] font-semibold text-white"
                     >
                       Confirm Triage
                     </button>
@@ -313,8 +417,17 @@ export function WorkflowPage({
               step="5"
               title="Release Intelligence"
               state={states.releaseIntelligence}
-              busy={busyStage === 'release'}
+              busy={busyStage === 'release' || (busyStage === 'pipeline' && states.releaseIntelligence === 'Running')}
               disabled={states.defectTriage === 'Pending'}
+              onStop={() => setConfirmTerminate(true)}
+              onInspect={() =>
+                setInspectedAgent({
+                  key: 'releaseIntelligence',
+                  title: 'Release Intelligence Agent',
+                  logMatch: 'Release Intelligence',
+                  targetPage: 'release',
+                })
+              }
               onRun={() =>
                 runStage(
                   'release',
@@ -363,11 +476,35 @@ export function WorkflowPage({
           </div>
         </>
       )}
+      {/* Per-Agent Live Execution & Logs Drawer */}
+      {inspectedAgent && runDetail && (
+        <AgentInspectorDrawer
+          agent={inspectedAgent}
+          runDetail={runDetail}
+          onClose={() => setInspectedAgent(null)}
+          onOpenFullPage={() => {
+            const target = inspectedAgent.targetPage;
+            setInspectedAgent(null);
+            onNavigate(target);
+          }}
+        />
+      )}
+
+      <ConfirmDialog
+        open={confirmTerminate}
+        title="Terminate Workflow Execution"
+        message={`Stop the currently running execution for ${run?.release_id || 'this workflow'}? Active Playwright test processes will be killed and the stage marked Failed.`}
+        confirmLabel="Terminate Execution"
+        variant="danger"
+        onConfirm={handleTerminate}
+        onCancel={() => setConfirmTerminate(false)}
+      />
     </div>
   );
 }
 
-function StageCard({ step, title, state = 'Pending', busy, disabled, onRun, checkpoint }) {
+function StageCard({ step, title, state = 'Pending', busy, disabled, onRun, onStop, onInspect, checkpoint }) {
+  const isRunning = busy || state === 'Running';
   return (
     <div className="enterprise-card p-4 flex flex-col justify-between">
       <div>
@@ -377,22 +514,176 @@ function StageCard({ step, title, state = 'Pending', busy, disabled, onRun, chec
         </div>
         <h4 className="text-sm font-semibold text-slate-100 mb-3">{title}</h4>
       </div>
-      <div>
+      <div className="space-y-1.5">
+        {isRunning ? (
+          <button
+            type="button"
+            onClick={onStop}
+            className="w-full py-2 rounded-lg bg-red-600 hover:bg-red-500 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <Square className="w-3.5 h-3.5 fill-current" />
+            Stop Execution
+          </button>
+        ) : (
+          <button
+            onClick={onRun}
+            disabled={disabled}
+            className="w-full py-2 rounded-lg bg-slate-800 hover:bg-blue-600 disabled:opacity-40 disabled:hover:bg-slate-800 text-xs font-semibold text-slate-100 inline-flex items-center justify-center gap-1.5 transition-colors"
+          >
+            {state === 'Completed' ? (
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+            ) : (
+              <Play className="w-3.5 h-3.5" />
+            )}
+            {state === 'Completed' ? 'Re-run Stage' : 'Execute Stage'}
+          </button>
+        )}
         <button
-          onClick={onRun}
-          disabled={busy || disabled}
-          className="w-full py-2 rounded-lg bg-slate-800 hover:bg-blue-600 disabled:opacity-40 disabled:hover:bg-slate-800 text-xs font-semibold text-slate-100 inline-flex items-center justify-center gap-1.5 transition-colors"
+          type="button"
+          onClick={onInspect}
+          className="w-full py-1.5 rounded-lg bg-[#090E1A] hover:bg-slate-800 border border-slate-800 text-[11px] font-medium text-slate-300 inline-flex items-center justify-center gap-1.5"
         >
-          {busy ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : state === 'Completed' ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-          ) : (
-            <Play className="w-3.5 h-3.5" />
-          )}
-          {busy ? 'Executing...' : state === 'Completed' ? 'Re-run Stage' : 'Execute Stage'}
+          <FileText className="w-3 h-3 text-cyan-400" /> View Logs & Execution
         </button>
         {checkpoint}
+      </div>
+    </div>
+  );
+}
+
+function AgentInspectorDrawer({ agent, runDetail, onClose, onOpenFullPage }) {
+  const logs = (runDetail.logs || []).filter((l) =>
+    l.agent_name.toLowerCase().includes(agent.logMatch.toLowerCase())
+  );
+  const apiExecs = (runDetail.executions || []).filter((e) => e.suite_type === 'api');
+  const uiExecs = (runDetail.executions || []).filter((e) => e.suite_type === 'ui');
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/70">
+      <div className="w-full max-w-xl bg-[#0D1322] border-l border-slate-800 h-full overflow-y-auto p-6 space-y-5">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-100">{agent.title} — Live Execution & Logs</h3>
+            <p className="text-xs text-slate-400 mt-0.5">{runDetail.run.release_id}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onOpenFullPage}
+              className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center gap-1"
+            >
+              Open Full View <ExternalLink className="w-3 h-3" />
+            </button>
+            <button onClick={onClose} className="text-slate-400 hover:text-slate-200">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Agent Logs */}
+        <div className="space-y-2">
+          <h4 className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+            Agent Activity Logs ({logs.length})
+          </h4>
+          {logs.length === 0 ? (
+            <div className="p-3 rounded-lg bg-[#070B14] border border-slate-800 text-xs text-slate-400">
+              No logs recorded for this agent yet.
+            </div>
+          ) : (
+            logs.map((l) => (
+              <div
+                key={l.id}
+                className="p-3 rounded-lg bg-[#070B14] border border-slate-800 text-xs space-y-1.5"
+              >
+                <div className="flex items-center justify-between">
+                  <StatusBadge value={l.status} />
+                  <span className="text-[11px] text-slate-500">
+                    {new Date(l.created_at).toLocaleTimeString()}
+                  </span>
+                </div>
+                <div className="text-slate-200">{l.message}</div>
+                {l.details && (
+                  <pre className="text-[11px] text-slate-400 bg-slate-950 p-2 rounded overflow-x-auto max-h-40">
+                    {l.details}
+                  </pre>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Live Output Snapshot */}
+        {agent.key === 'testDesign' && (
+          <div className="space-y-2">
+            <h4 className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+              Generated Test Cases ({runDetail.testCases?.length || 0})
+            </h4>
+            <div className="space-y-1.5 max-h-64 overflow-y-auto">
+              {(runDetail.testCases || []).map((tc) => (
+                <div key={tc.id} className="p-2.5 rounded-lg bg-[#070B14] border border-slate-800 text-xs flex justify-between gap-2">
+                  <span className="text-slate-200 truncate">
+                    <code className="text-cyan-400 mr-1.5">{tc.code}</code>
+                    {tc.scenario}
+                  </span>
+                  <StatusBadge value={tc.approval_status} />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {agent.key === 'apiTesting' && (
+          <div className="space-y-2">
+            <h4 className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+              API Test Executions ({apiExecs.length})
+            </h4>
+            <div className="space-y-1.5 max-h-64 overflow-y-auto">
+              {apiExecs.map((e) => (
+                <div key={e.id} className="p-2.5 rounded-lg bg-[#070B14] border border-slate-800 text-xs flex justify-between items-center gap-2">
+                  <span className="text-slate-200 truncate">
+                    <code className="text-cyan-400 mr-1.5">{e.method}</code>
+                    {e.endpoint}
+                  </span>
+                  <StatusBadge value={e.status} />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {agent.key === 'uiAutomation' && (
+          <div className="space-y-2">
+            <h4 className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+              UI E2E Executions ({uiExecs.length})
+            </h4>
+            <div className="space-y-1.5 max-h-64 overflow-y-auto">
+              {uiExecs.map((e) => (
+                <div key={e.id} className="p-2.5 rounded-lg bg-[#070B14] border border-slate-800 text-xs flex justify-between items-center gap-2">
+                  <span className="text-slate-200 truncate">{e.test_name}</span>
+                  <StatusBadge value={e.status} />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {agent.key === 'defectTriage' && (
+          <div className="space-y-2">
+            <h4 className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+              Triaged Defects ({runDetail.defects?.length || 0})
+            </h4>
+            <div className="space-y-1.5 max-h-64 overflow-y-auto">
+              {(runDetail.defects || []).map((d) => (
+                <div key={d.id} className="p-2.5 rounded-lg bg-[#070B14] border border-slate-800 text-xs flex justify-between items-center gap-2">
+                  <span className="text-slate-200 truncate">
+                    <code className="text-cyan-400 mr-1.5">{d.id}</code>
+                    {d.title}
+                  </span>
+                  <StatusBadge value={d.severity} />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

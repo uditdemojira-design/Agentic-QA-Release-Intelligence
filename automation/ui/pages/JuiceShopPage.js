@@ -10,19 +10,32 @@ export class JuiceShopPage {
   }
 
   async gotoHome() {
+    await this.suppressBanners();
     await this.page.goto('/#/');
     await this.dismissBanners();
   }
 
+  async suppressBanners() {
+    const url = this.page.url();
+    const base = url && url.startsWith('http') ? new URL(url).origin : (process.env.TARGET_APP_URL || 'http://localhost:3000');
+    await this.page.context().addCookies([
+      { name: 'welcomebanner_status', value: 'dismiss', url: base },
+      { name: 'cookieconsent_status', value: 'dismiss', url: base },
+    ]).catch(() => {});
+  }
+
   async dismissBanners() {
     const dismissWelcome = this.page.getByRole('button', { name: 'Close Welcome Banner' });
-    if (await dismissWelcome.isVisible({ timeout: 2500 }).catch(() => false)) {
-      await dismissWelcome.click();
-    }
+    await dismissWelcome
+      .waitFor({ state: 'visible', timeout: 2000 })
+      .then(() => dismissWelcome.click())
+      .catch(() => {});
+
     const dismissCookie = this.page.getByRole('button', { name: 'dismiss cookie message' });
-    if (await dismissCookie.isVisible({ timeout: 1500 }).catch(() => false)) {
-      await dismissCookie.click();
-    }
+    await dismissCookie
+      .waitFor({ state: 'visible', timeout: 1000 })
+      .then(() => dismissCookie.click())
+      .catch(() => {});
   }
 
   async openLogin() {
@@ -31,14 +44,17 @@ export class JuiceShopPage {
   }
 
   async login(email, password) {
-    await this.page.goto('/#/login');
+    await this.suppressBanners();
+    await this.page.goto('/#/login', { waitUntil: 'domcontentloaded' });
     await this.dismissBanners();
+    await this.page.locator('#email').waitFor({ state: 'visible', timeout: 15000 });
     await this.page.locator('#email').fill(email);
     await this.page.locator('#password').fill(password);
     await this.page.locator('#loginButton').click();
   }
 
   async register({ email, password, securityAnswer = 'QA' }) {
+    await this.suppressBanners();
     await this.page.goto('/#/register', { waitUntil: 'domcontentloaded' });
     await this.dismissBanners();
     await this.page.locator('#emailControl').waitFor({ state: 'visible', timeout: 15000 });

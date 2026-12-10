@@ -1,15 +1,21 @@
 import React, { useState, useEffect } from 'react';
-import { Play, Download, Loader2, Eye, X } from 'lucide-react';
+import { Play, Download, Loader2, Eye, X, Square } from 'lucide-react';
 import { api } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
 import { EmptyState, LoadingSkeleton } from '../components/EmptyState';
 
-export function ApiTestingPage({ activeRunId, onRefreshDashboard, toast }) {
+export function ApiTestingPage({ activeRunId, onRefreshDashboard, initialStatusFilter, toast }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [running, setRunning] = useState(false);
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState(initialStatusFilter || 'all');
   const [inspected, setInspected] = useState(null);
+
+  useEffect(() => {
+    if (initialStatusFilter) {
+      setStatusFilter(initialStatusFilter);
+    }
+  }, [initialStatusFilter]);
 
   const load = async () => {
     if (!activeRunId) return;
@@ -27,6 +33,17 @@ export function ApiTestingPage({ activeRunId, onRefreshDashboard, toast }) {
   useEffect(() => {
     load();
   }, [activeRunId]);
+
+  const isApiRunning = running || data?.run?.agent_states?.apiTesting === 'Running';
+
+  useEffect(() => {
+    if (!activeRunId || !isApiRunning) return;
+    const timer = setInterval(() => {
+      load();
+      onRefreshDashboard();
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [activeRunId, isApiRunning]);
 
   if (!activeRunId) {
     return (
@@ -70,16 +87,30 @@ export function ApiTestingPage({ activeRunId, onRefreshDashboard, toast }) {
         <div className="flex items-center gap-2">
           <button
             onClick={handleRun}
-            disabled={running}
+            disabled={isApiRunning}
             className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-semibold text-white inline-flex items-center gap-1.5"
           >
-            {running ? (
+            {isApiRunning ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
               <Play className="w-3.5 h-3.5" />
             )}
-            {running ? 'Running Playwright API...' : 'Execute API Suite'}
+            {isApiRunning ? 'Running Playwright API...' : 'Execute API Suite'}
           </button>
+          {isApiRunning && (
+            <button
+              onClick={async () => {
+                await api.terminateWorkflow(activeRunId, 'API execution stopped by QA Lead');
+                setRunning(false);
+                toast('API execution stopped.', 'warning');
+                await load();
+                onRefreshDashboard();
+              }}
+              className="px-3 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+            >
+              <Square className="w-3.5 h-3.5 fill-current" /> Stop
+            </button>
+          )}
           <a
             href={`/api/reports/${activeRunId}/api?format=html`}
             className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700 inline-flex items-center gap-1.5"

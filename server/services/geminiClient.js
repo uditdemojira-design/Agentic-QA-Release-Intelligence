@@ -13,10 +13,10 @@ export function getActiveAiProvider() {
   if (explicit === 'groq' || explicit === 'gemini') {
     return explicit;
   }
-  if (process.env.GROQ_API_KEY && !(process.env.GEMINI_API_KEY || config.geminiApiKey)) {
-    return 'groq';
+  if ((process.env.GEMINI_API_KEY || config.geminiApiKey) && !process.env.GROQ_API_KEY) {
+    return 'gemini';
   }
-  return 'gemini';
+  return 'groq';
 }
 
 /**
@@ -70,6 +70,21 @@ async function callGroqStructured({ systemInstruction, prompt }) {
   try {
     let attempt = await sendGroqChat({ apiKey, model, systemInstruction, prompt });
 
+    // If strict json_object mode failed on this Groq model, retry once without response_format and extract JSON
+    if (
+      !attempt.ok &&
+      attempt.error &&
+      (attempt.error.toLowerCase().includes('json') || attempt.error.includes('failed_generation'))
+    ) {
+      attempt = await sendGroqChat({
+        apiKey,
+        model,
+        systemInstruction,
+        prompt,
+        useJsonMode: false,
+      });
+    }
+
     // If the configured model is unavailable on this Groq account, auto-discover an available chat model
     if (
       !attempt.ok &&
@@ -117,22 +132,26 @@ async function callGroqStructured({ systemInstruction, prompt }) {
   }
 }
 
-async function sendGroqChat({ apiKey, model, systemInstruction, prompt }) {
+async function sendGroqChat({ apiKey, model, systemInstruction, prompt, useJsonMode = true }) {
+  const body = {
+    model,
+    temperature: 0.2,
+    messages: [
+      { role: 'system', content: `${systemInstruction}\nReturn ONLY a valid JSON object, no markdown fences or extra commentary.` },
+      { role: 'user', content: prompt },
+    ],
+  };
+  if (useJsonMode) {
+    body.response_format = { type: 'json_object' };
+  }
+
   const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
     },
-    body: JSON.stringify({
-      model,
-      temperature: 0.2,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: `${systemInstruction}\nAlways respond with valid JSON only.` },
-        { role: 'user', content: prompt },
-      ],
-    }),
+    body: JSON.stringify(body),
   });
 
   const json = await res.json();
@@ -144,7 +163,14 @@ async function sendGroqChat({ apiKey, model, systemInstruction, prompt }) {
   }
 
   const rawText = json.choices?.[0]?.message?.content || '{}';
-  const parsed = JSON.parse(rawText);
+  const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  const jsonSlice =
+    firstBrace !== -1 && lastBrace > firstBrace
+      ? cleaned.slice(firstBrace, lastBrace + 1)
+      : cleaned;
+  const parsed = JSON.parse(jsonSlice);
   const usage = json.usage || {};
   return {
     ok: true,

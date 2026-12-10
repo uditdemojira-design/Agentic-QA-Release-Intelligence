@@ -103,7 +103,7 @@ export function Sidebar({ activePage, onNavigate, geminiConfigured, mobileOpen, 
                 }`}
               />
               <span className="text-xs font-semibold text-slate-100">
-                {geminiConfigured ? 'Gemini AI Connected' : 'AI Key Not Set'}
+                {geminiConfigured ? 'Groq AI Connected' : 'Groq AI Key Not Set'}
               </span>
             </div>
             <p className="text-[11px] text-slate-400 leading-snug">

@@ -16,6 +16,7 @@ import { SettingsPage } from './pages/SettingsPage';
 
 export default function App() {
   const [activePage, setActivePage] = useState('overview');
+  const [navFilter, setNavFilter] = useState(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [health, setHealth] = useState({ geminiConfigured: false, targetReachable: false });
   const [dashboard, setDashboard] = useState(null);
@@ -88,13 +89,18 @@ export default function App() {
     refreshDashboard(id);
   }, [updateActiveRunId, refreshDashboard]);
 
+  const handleNavigate = useCallback((page, filter = null) => {
+    setNavFilter(filter);
+    setActivePage(page);
+  }, []);
+
   const activeNavLabel = NAV_ITEMS.find((n) => n.id === activePage)?.label || 'Overview';
 
   return (
     <div className="min-h-screen bg-[#070B14] text-slate-100 flex">
       <Sidebar
         activePage={activePage}
-        onNavigate={setActivePage}
+        onNavigate={(page) => handleNavigate(page, null)}
         geminiConfigured={health.geminiConfigured}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
@@ -169,8 +175,10 @@ export default function App() {
             <OverviewPage
               dashboard={dashboard}
               loading={loadingDash}
-              onNavigate={setActivePage}
+              onNavigate={handleNavigate}
               onSelectRun={handleSelectRun}
+              geminiConfigured={health.geminiConfigured}
+              toast={toast}
             />
           )}
           {activePage === 'workflow' && (
@@ -180,7 +188,7 @@ export default function App() {
               onRefreshDashboard={refreshDashboard}
               geminiConfigured={health.geminiConfigured}
               toast={toast}
-              onNavigate={setActivePage}
+              onNavigate={handleNavigate}
             />
           )}
           {activePage === 'test-design' && (
@@ -195,6 +203,7 @@ export default function App() {
             <ApiTestingPage
               activeRunId={activeRunId}
               onRefreshDashboard={refreshDashboard}
+              initialStatusFilter={navFilter?.status}
               toast={toast}
             />
           )}
@@ -202,6 +211,7 @@ export default function App() {
             <UiAutomationPage
               activeRunId={activeRunId}
               onRefreshDashboard={refreshDashboard}
+              initialStatusFilter={navFilter?.status}
               toast={toast}
             />
           )}
@@ -209,6 +219,7 @@ export default function App() {
             <DefectsPage
               activeRunId={activeRunId}
               onRefreshDashboard={refreshDashboard}
+              initialSeverityFilter={navFilter?.severity}
               toast={toast}
             />
           )}
@@ -223,7 +234,7 @@ export default function App() {
             <HistoryPage
               activeRunId={activeRunId}
               onSelectRun={handleSelectRun}
-              onNavigate={setActivePage}
+              onNavigate={handleNavigate}
               toast={toast}
             />
           )}

@@ -173,6 +173,28 @@ function initializeSchema(db) {
       created_at TEXT NOT NULL,
       FOREIGN KEY (run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS bug_tickets (
+      id TEXT PRIMARY KEY,
+      defect_id TEXT NOT NULL,
+      run_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      reproduction_steps TEXT NOT NULL,
+      expected_result TEXT NOT NULL,
+      actual_result TEXT NOT NULL,
+      severity TEXT NOT NULL,
+      priority TEXT NOT NULL,
+      classification TEXT NOT NULL,
+      evidence_ref TEXT,
+      assigned_team TEXT NOT NULL DEFAULT 'Frontend Team',
+      ticket_status TEXT NOT NULL DEFAULT 'Awaiting QA Lead Approval',
+      qa_approved_by TEXT,
+      qa_approval_notes TEXT,
+      created_at TEXT NOT NULL,
+      sent_to_dev_at TEXT,
+      FOREIGN KEY (run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
+    );
   `);
 }
 
@@ -185,7 +207,7 @@ function seedDefaultSettings(db) {
   const defaults = {
     targetUrl: config.defaultTargetUrl,
     environment: config.defaultEnvironment,
-    aiProvider: process.env.AI_PROVIDER || (process.env.GROQ_API_KEY ? 'groq' : 'gemini'),
+    aiProvider: process.env.AI_PROVIDER || 'groq',
     geminiModel: config.geminiModel,
     groqModel: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
     browser: 'chromium',

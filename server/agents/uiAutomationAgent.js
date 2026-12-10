@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { config } from '../config.js';
 import { getDb, getSettingsMap } from '../db/database.js';
+import { registerRunProcess, unregisterRunProcess } from '../services/processRegistry.js';
 
 /**
  * Agent 3: UI Automation Agent
@@ -20,10 +21,14 @@ export async function runUiAutomationAgent({ runId, targetUrl }) {
   const htmlReportDir = path.join(runUiDir, 'html-report');
   const testResultsDir = path.join(runUiDir, 'test-results');
   const jsonReportPath = path.join(runUiDir, 'ui-playwright-report.json');
+  const liveFilePath = path.join(runUiDir, 'ui-live-status.json');
 
   fs.mkdirSync(runUiDir, { recursive: true });
   fs.mkdirSync(htmlReportDir, { recursive: true });
   fs.mkdirSync(testResultsDir, { recursive: true });
+  if (fs.existsSync(liveFilePath)) {
+    fs.unlinkSync(liveFilePath);
+  }
 
   db.prepare("DELETE FROM test_executions WHERE run_id = ? AND suite_type = 'ui'").run(runId);
 
@@ -32,6 +37,7 @@ export async function runUiAutomationAgent({ runId, targetUrl }) {
     .replace(/\\/g, '/');
 
   const execResult = await executePlaywrightCommand({
+    runId,
     args: [
       'playwright',
       'test',
@@ -47,6 +53,7 @@ export async function runUiAutomationAgent({ runId, targetUrl }) {
       PLAYWRIGHT_TIMEOUT_MS: settings.timeoutMs || '30000',
       PLAYWRIGHT_HTML_OUTPUT_DIR: htmlReportDir,
       PLAYWRIGHT_JSON_OUTPUT_NAME: jsonReportPath,
+      QA_UI_LIVE_FILE: liveFilePath,
     },
   });
 
@@ -172,13 +179,14 @@ function toArtifactRelativeUrl(absPath) {
   return null;
 }
 
-function executePlaywrightCommand({ args, env }) {
+function executePlaywrightCommand({ runId, args, env }) {
   return new Promise((resolve) => {
     const child = spawn('npx', args, {
       cwd: config.rootDir,
       env,
       shell: true,
     });
+    if (runId) registerRunProcess(runId, child);
 
     let stdout = '';
     let stderr = '';
@@ -189,6 +197,7 @@ function executePlaywrightCommand({ args, env }) {
       stderr += d.toString();
     });
     child.on('close', (code) => {
+      if (runId) unregisterRunProcess(runId);
       resolve({ code, stdout, stderr });
     });
   });

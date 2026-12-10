@@ -74,7 +74,7 @@ Generate at least 12 high-value test cases covering Positive, Negative, and Boun
       aiResult.promptTokens,
       aiResult.outputTokens,
       'Success',
-      `Generated ${cases.length} structured test cases via Gemini.`,
+      `Generated ${cases.length} structured test cases via AI (${aiResult.model}).`,
       now
     );
 

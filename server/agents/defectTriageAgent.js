@@ -93,7 +93,7 @@ Return a JSON object:
       aiResult.promptTokens,
       aiResult.outputTokens,
       'Success',
-      `Triaged ${aiResult.data.defects.length} defect(s) via Gemini.`,
+      `Triaged ${aiResult.data.defects.length} defect(s) via AI (${aiResult.model}).`,
       now
     );
 
@@ -196,7 +196,8 @@ function saveDefects(db, runId, defectsList, failedExecutions, source, now) {
   const tx = db.transaction(() => {
     defectsList.forEach((d, idx) => {
       const exec = execMap.get(d.executionId) || failedExecutions[idx];
-      const defectId = `DEF-${runId.slice(0, 6).toUpperCase()}-${String(idx + 1).padStart(2, '0')}`;
+      const runSuffix = runId.split('-').pop().toUpperCase();
+      const defectId = `DEF-${runSuffix}-${String(idx + 1).padStart(2, '0')}`;
       const stepsStr = Array.isArray(d.reproductionSteps)
         ? JSON.stringify(d.reproductionSteps)
         : String(d.reproductionSteps || '');

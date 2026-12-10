@@ -14,7 +14,7 @@ function recordResult(entry) {
   });
 }
 
-test.describe.serial('OWASP Juice Shop API Contract & Functional Suite', () => {
+test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
   const uniqueEmail = `qa_api_${Date.now()}@juice-test.local`;
   const password = 'QaPassword123!';
   let authToken = '';

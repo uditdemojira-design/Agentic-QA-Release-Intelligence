@@ -39,6 +39,18 @@ export function TestDesignPage({ activeRunId, onRefreshDashboard, geminiConfigur
     load();
   }, [activeRunId]);
 
+  const isDesignRunning =
+    generating || data?.run?.agent_states?.testDesign === 'Running';
+
+  useEffect(() => {
+    if (!activeRunId || !isDesignRunning) return;
+    const timer = setInterval(() => {
+      load();
+      onRefreshDashboard();
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [activeRunId, isDesignRunning]);
+
   if (!activeRunId) {
     return (
       <EmptyState

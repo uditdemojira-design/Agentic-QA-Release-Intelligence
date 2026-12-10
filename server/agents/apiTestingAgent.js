@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { config } from '../config.js';
 import { getDb } from '../db/database.js';
+import { registerRunProcess, unregisterRunProcess } from '../services/processRegistry.js';
 
 /**
  * Agent 2: API Testing Agent
@@ -25,6 +26,7 @@ export async function runApiTestingAgent({ runId, targetUrl }) {
   db.prepare("DELETE FROM test_executions WHERE run_id = ? AND suite_type = 'api'").run(runId);
 
   const execResult = await executePlaywrightCommand({
+    runId,
     args: [
       'playwright',
       'test',
@@ -98,13 +100,14 @@ export async function runApiTestingAgent({ runId, targetUrl }) {
   };
 }
 
-function executePlaywrightCommand({ args, env }) {
+function executePlaywrightCommand({ runId, args, env }) {
   return new Promise((resolve) => {
     const child = spawn('npx', args, {
       cwd: config.rootDir,
       env,
       shell: true,
     });
+    if (runId) registerRunProcess(runId, child);
 
     let stdout = '';
     let stderr = '';
@@ -115,6 +118,7 @@ function executePlaywrightCommand({ args, env }) {
       stderr += d.toString();
     });
     child.on('close', (code) => {
+      if (runId) unregisterRunProcess(runId);
       resolve({ code, stdout, stderr });
     });
   });

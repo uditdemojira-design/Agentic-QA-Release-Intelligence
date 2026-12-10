@@ -53,11 +53,20 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  terminateWorkflow: (id, reason) =>
+    request(`/workflows/${id}/terminate`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
   updateTestCase: (id, payload) =>
     request(`/test-cases/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteTestCase: (id) => request(`/test-cases/${id}`, { method: 'DELETE' }),
   updateDefect: (id, payload) =>
     request(`/defects/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  logBugFromDefect: (defectId, payload = {}) =>
+    request(`/defects/${defectId}/log-bug`, { method: 'POST', body: JSON.stringify(payload) }),
+  approveAndSendBug: (bugId, payload = {}) =>
+    request(`/bugs/${bugId}/approve-send`, { method: 'POST', body: JSON.stringify(payload) }),
   compareRuns: (runA, runB) =>
     request(`/runs/compare?runA=${encodeURIComponent(runA)}&runB=${encodeURIComponent(runB)}`),
   getAnalytics: () => request('/analytics'),

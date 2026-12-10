@@ -1,18 +1,42 @@
 import React, { useState, useEffect } from 'react';
-import { Bug, Download, CheckCircle2, XCircle, Loader2, X, Eye } from 'lucide-react';
+import {
+  Bug,
+  Download,
+  CheckCircle2,
+  XCircle,
+  Loader2,
+  X,
+  Eye,
+  Send,
+  Ticket,
+} from 'lucide-react';
 import { api } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
 import { EmptyState, LoadingSkeleton } from '../components/EmptyState';
 
-export function DefectsPage({ activeRunId, onRefreshDashboard, toast }) {
+export function DefectsPage({ activeRunId, onRefreshDashboard, initialSeverityFilter, toast }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [triaging, setTriaging] = useState(false);
-  const [sevFilter, setSevFilter] = useState('All');
+  const [sevFilter, setSevFilter] = useState(initialSeverityFilter || 'All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [selected, setSelected] = useState(null);
   const [reclassify, setReclassify] = useState('');
   const [notes, setNotes] = useState('');
+  const [selectedBug, setSelectedBug] = useState(null);
+  const [bugTeam, setBugTeam] = useState('Frontend & Checkout Dev Team');
+  const [bugNotes, setBugNotes] = useState('');
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [selected?.id, selectedBug?.id]);
+
+  useEffect(() => {
+    if (initialSeverityFilter) {
+      setSevFilter(initialSeverityFilter);
+    }
+  }, [initialSeverityFilter]);
 
   const load = async () => {
     if (!activeRunId) return;
@@ -20,6 +44,14 @@ export function DefectsPage({ activeRunId, onRefreshDashboard, toast }) {
     try {
       const res = await api.getWorkflow(activeRunId);
       setData(res);
+      if (initialSeverityFilter && res?.defects?.length) {
+        const match = res.defects.find((d) => d.severity === initialSeverityFilter);
+        if (match) {
+          setSelected(match);
+          setReclassify(match.reclassified_to || match.classification);
+          setNotes(match.reviewer_notes || '');
+        }
+      }
     } catch (err) {
       toast(err.message, 'error');
     } finally {
@@ -30,6 +62,18 @@ export function DefectsPage({ activeRunId, onRefreshDashboard, toast }) {
   useEffect(() => {
     load();
   }, [activeRunId]);
+
+  const isTriageRunning =
+    triaging || data?.run?.agent_states?.defectTriage === 'Running';
+
+  useEffect(() => {
+    if (!activeRunId || !isTriageRunning) return;
+    const timer = setInterval(() => {
+      load();
+      onRefreshDashboard();
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [activeRunId, isTriageRunning]);
 
   if (!activeRunId) {
     return (
@@ -42,6 +86,9 @@ export function DefectsPage({ activeRunId, onRefreshDashboard, toast }) {
   if (loading && !data) return <LoadingSkeleton rows={3} />;
 
   const defects = data?.defects || [];
+  const bugTickets = data?.bugTickets || [];
+  const bugByDefectId = new Map(bugTickets.map((b) => [b.defect_id, b]));
+
   const filtered = defects.filter((d) => {
     if (sevFilter !== 'All' && d.severity !== sevFilter) return false;
     if (statusFilter !== 'All' && d.approval_status !== statusFilter) return false;
@@ -79,6 +126,39 @@ export function DefectsPage({ activeRunId, onRefreshDashboard, toast }) {
     }
   };
 
+  const handleLogBug = async (defect) => {
+    try {
+      const bug = await api.logBugFromDefect(defect.id);
+      toast(`Logged ${bug.id} — awaiting QA Lead approval before sending to Dev`, 'success');
+      setSelected(null);
+      setSelectedBug(bug);
+      setBugTeam(bug.assigned_team);
+      setBugNotes(bug.qa_approval_notes || '');
+      await load();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
+  const handleBugDecision = async (decision) => {
+    if (!selectedBug) return;
+    try {
+      const updated = await api.approveAndSendBug(selectedBug.id, {
+        decision,
+        assignedTeam: bugTeam,
+        notes: bugNotes,
+      });
+      toast(
+        `${updated.id}: ${decision}${decision === 'Approved & Sent to Developer' ? ` (${bugTeam})` : ''}`,
+        decision === 'Approved & Sent to Developer' ? 'success' : 'warning'
+      );
+      setSelectedBug(null);
+      await load();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
   const handleCompleteCheckpoint2 = async () => {
     try {
       await api.completeTriageReview(activeRunId, {
@@ -92,15 +172,24 @@ export function DefectsPage({ activeRunId, onRefreshDashboard, toast }) {
     }
   };
 
+  const parseSteps = (raw) => {
+    try {
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr : [String(raw)];
+    } catch {
+      return raw ? [String(raw)] : [];
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="enterprise-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-semibold text-slate-100">
-            Defect Intelligence — {data?.run?.release_id}
+            Defect Intelligence & Bug Governance — {data?.run?.release_id}
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            AI failure classification & Checkpoint 2 QA Lead review
+            AI failure classification, Checkpoint 2 review, and Internal Bug Ticket approval before sending to Developer
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -176,37 +265,127 @@ export function DefectsPage({ activeRunId, onRefreshDashboard, toast }) {
                   <th className="py-3 px-4 font-semibold">Classification</th>
                   <th className="py-3 px-4 font-semibold">Severity</th>
                   <th className="py-3 px-4 font-semibold">Confidence</th>
-                  <th className="py-3 px-4 font-semibold">Review Status</th>
-                  <th className="py-3 px-4 font-semibold text-right">Details</th>
+                  <th className="py-3 px-4 font-semibold">Review</th>
+                  <th className="py-3 px-4 font-semibold">Bug Ticket</th>
+                  <th className="py-3 px-4 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70">
-                {filtered.map((d) => (
-                  <tr key={d.id} className="hover:bg-slate-800/30">
-                    <td className="py-3 px-4 font-mono text-cyan-400">{d.id}</td>
-                    <td className="py-3 px-4 font-medium text-slate-100">{d.title}</td>
-                    <td className="py-3 px-4">
-                      <StatusBadge value={d.reclassified_to || d.classification} />
+                {filtered.map((d) => {
+                  const existingBug = bugByDefectId.get(d.id);
+                  return (
+                    <tr key={d.id} className="hover:bg-slate-800/30">
+                      <td className="py-3 px-4 font-mono text-cyan-400">{d.id}</td>
+                      <td className="py-3 px-4 font-medium text-slate-100">{d.title}</td>
+                      <td className="py-3 px-4">
+                        <StatusBadge value={d.reclassified_to || d.classification} />
+                      </td>
+                      <td className="py-3 px-4">
+                        <StatusBadge value={d.severity} />
+                      </td>
+                      <td className="py-3 px-4 text-slate-300">
+                        {Math.round((d.confidence_score || 0) * 100)}%
+                      </td>
+                      <td className="py-3 px-4">
+                        <StatusBadge value={d.approval_status} />
+                      </td>
+                      <td className="py-3 px-4">
+                        {existingBug ? (
+                          <button
+                            onClick={() => {
+                              setSelectedBug(existingBug);
+                              setBugTeam(existingBug.assigned_team);
+                              setBugNotes(existingBug.qa_approval_notes || '');
+                            }}
+                            className="px-2 py-0.5 rounded bg-purple-600/20 text-purple-300 border border-purple-500/30 font-mono hover:bg-purple-600/30"
+                          >
+                            {existingBug.id}
+                          </button>
+                        ) : (
+                          <span className="text-slate-500">Not logged</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
+                        {!existingBug && (
+                          <button
+                            onClick={() => handleLogBug(d)}
+                            className="px-2.5 py-1 rounded bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 border border-blue-500/30 inline-flex items-center gap-1"
+                          >
+                            <Ticket className="w-3.5 h-3.5" /> Log Bug
+                          </button>
+                        )}
+                        <button
+                          onClick={() => {
+                            setSelected(d);
+                            setReclassify(d.reclassified_to || d.classification);
+                            setNotes(d.reviewer_notes || '');
+                          }}
+                          className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> Review
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Logged Bug Tickets Section (In-Dashboard Demo Tracker) */}
+      <div className="enterprise-card p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
+              <Ticket className="w-4 h-4 text-purple-400" />
+              Logged Bug Tickets (Internal Tracker — Approval Before Sending to Developer)
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Self-contained bug tickets generated from verified failures. Click any ticket to review details and approve sending to the Developer team.
+            </p>
+          </div>
+          <span className="text-xs text-slate-400">{bugTickets.length} ticket(s)</span>
+        </div>
+
+        {bugTickets.length === 0 ? (
+          <div className="text-xs text-slate-400 p-4 rounded-lg bg-[#090E1A] border border-slate-800">
+            No bug tickets logged yet. Click <strong>Log Bug</strong> on any defect above to create a structured bug ticket.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#090E1A] text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="py-2.5 px-3 font-semibold">Bug ID</th>
+                  <th className="py-2.5 px-3 font-semibold">Defect</th>
+                  <th className="py-2.5 px-3 font-semibold">Summary</th>
+                  <th className="py-2.5 px-3 font-semibold">Assigned Team</th>
+                  <th className="py-2.5 px-3 font-semibold">Ticket Status</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Inspect & Approve</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {bugTickets.map((b) => (
+                  <tr key={b.id} className="hover:bg-slate-800/30">
+                    <td className="py-2.5 px-3 font-mono font-bold text-purple-300">{b.id}</td>
+                    <td className="py-2.5 px-3 font-mono text-cyan-400">{b.defect_id}</td>
+                    <td className="py-2.5 px-3 text-slate-100 font-medium">{b.title}</td>
+                    <td className="py-2.5 px-3 text-slate-300">{b.assigned_team}</td>
+                    <td className="py-2.5 px-3">
+                      <StatusBadge value={b.ticket_status} />
                     </td>
-                    <td className="py-3 px-4">
-                      <StatusBadge value={d.severity} />
-                    </td>
-                    <td className="py-3 px-4 text-slate-300">
-                      {Math.round((d.confidence_score || 0) * 100)}%
-                    </td>
-                    <td className="py-3 px-4">
-                      <StatusBadge value={d.approval_status} />
-                    </td>
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-2.5 px-3 text-right">
                       <button
                         onClick={() => {
-                          setSelected(d);
-                          setReclassify(d.reclassified_to || d.classification);
-                          setNotes(d.reviewer_notes || '');
+                          setSelectedBug(b);
+                          setBugTeam(b.assigned_team);
+                          setBugNotes(b.qa_approval_notes || '');
                         }}
-                        className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1"
+                        className="px-2.5 py-1 rounded bg-purple-600/20 hover:bg-purple-600/35 text-purple-200 border border-purple-500/30 inline-flex items-center gap-1"
                       >
-                        <Eye className="w-3.5 h-3.5" /> Review
+                        <Eye className="w-3.5 h-3.5" /> Open Bug
                       </button>
                     </td>
                   </tr>
@@ -214,8 +393,8 @@ export function DefectsPage({ activeRunId, onRefreshDashboard, toast }) {
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Defect Details Drawer */}
       {selected && (
@@ -248,18 +427,31 @@ export function DefectsPage({ activeRunId, onRefreshDashboard, toast }) {
               <div className="p-3 rounded-lg bg-[#070B14] border border-slate-800">
                 <div className="text-slate-400 font-semibold mb-1">Evidence Reference</div>
                 {selected.evidence_ref?.startsWith('/api/artifacts/') &&
-                selected.evidence_ref.endsWith('.png') ? (
+                selected.evidence_ref.endsWith('.png') &&
+                !imgError ? (
                   <img
                     src={selected.evidence_ref}
                     alt="Failure screenshot"
+                    onError={() => setImgError(true)}
                     className="rounded border border-slate-700 mt-1 max-h-52 object-contain"
                   />
                 ) : (
-                  <pre className="text-[11px] text-slate-300 overflow-x-auto">
-                    {selected.evidence_ref}
-                  </pre>
+                  <div className="text-[11px] text-slate-400 mt-1">
+                    {imgError
+                      ? 'Screenshot file is no longer on disk (suite was re-run or artifacts were cleared). Re-run UI Automation & Defect Triage to capture fresh screenshot.'
+                      : selected.evidence_ref}
+                  </div>
                 )}
               </div>
+
+              {!bugByDefectId.has(selected.id) && (
+                <button
+                  onClick={() => handleLogBug(selected)}
+                  className="w-full py-2.5 rounded-lg bg-purple-600 hover:bg-purple-500 font-semibold text-white inline-flex items-center justify-center gap-2"
+                >
+                  <Ticket className="w-4 h-4" /> Log Bug Ticket (Demo Jira Preview)
+                </button>
+              )}
 
               {/* Human Review Controls */}
               <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-700 space-y-3">
@@ -301,6 +493,137 @@ export function DefectsPage({ activeRunId, onRefreshDashboard, toast }) {
                     <XCircle className="w-4 h-4" /> Reject / False Positive
                   </button>
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* In-Dashboard Bug Ticket Details & Dev Send Approval Drawer */}
+      {selectedBug && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/75">
+          <div className="w-full max-w-xl bg-[#0D1322] border-l border-purple-500/30 h-full overflow-y-auto p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-purple-600/20 text-purple-300 border border-purple-500/30">
+                    {selectedBug.id}
+                  </span>
+                  <StatusBadge value={selectedBug.ticket_status} />
+                </div>
+                <h3 className="text-sm font-semibold text-slate-100 mt-1.5">{selectedBug.title}</h3>
+              </div>
+              <button onClick={() => setSelectedBug(null)} className="text-slate-400 hover:text-slate-200">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-3 gap-2">
+                <div className="p-2.5 rounded-lg bg-[#070B14] border border-slate-800">
+                  <div className="text-slate-400">Severity</div>
+                  <div className="mt-1"><StatusBadge value={selectedBug.severity} /></div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-[#070B14] border border-slate-800">
+                  <div className="text-slate-400">Priority</div>
+                  <div className="mt-1 font-semibold text-slate-100">{selectedBug.priority}</div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-[#070B14] border border-slate-800">
+                  <div className="text-slate-400">Classification</div>
+                  <div className="mt-1"><StatusBadge value={selectedBug.classification} /></div>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg bg-[#070B14] border border-slate-800">
+                <div className="text-slate-400 font-semibold mb-1">Issue Summary</div>
+                <p className="text-slate-200">{selectedBug.description}</p>
+              </div>
+
+              <div className="p-3 rounded-lg bg-[#070B14] border border-slate-800">
+                <div className="text-slate-400 font-semibold mb-1">Steps to Reproduce</div>
+                <ol className="list-decimal list-inside space-y-1 text-slate-200">
+                  {parseSteps(selectedBug.reproduction_steps).map((s, i) => (
+                    <li key={i}>{s}</li>
+                  ))}
+                </ol>
+              </div>
+
+              <div className="p-3 rounded-lg bg-[#070B14] border border-slate-800">
+                <div className="text-slate-400 font-semibold mb-1">Expected vs Actual</div>
+                <p className="text-emerald-300">Expected: {selectedBug.expected_result}</p>
+                <p className="text-red-300 mt-1">Actual: {selectedBug.actual_result}</p>
+              </div>
+
+              {selectedBug.evidence_ref && (
+                <div className="p-3 rounded-lg bg-[#070B14] border border-slate-800">
+                  <div className="text-slate-400 font-semibold mb-1">Attached Evidence</div>
+                  {selectedBug.evidence_ref.startsWith('/api/artifacts/') &&
+                  selectedBug.evidence_ref.endsWith('.png') &&
+                  !imgError ? (
+                    <img
+                      src={selectedBug.evidence_ref}
+                      alt="Bug screenshot"
+                      onError={() => setImgError(true)}
+                      className="rounded border border-slate-700 mt-1 max-h-52 object-contain"
+                    />
+                  ) : (
+                    <div className="text-[11px] text-slate-400 mt-1">
+                      {imgError
+                        ? 'Screenshot file is no longer on disk (suite was re-run or artifacts were cleared).'
+                        : selectedBug.evidence_ref}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* QA Lead Approval Gate before Sending to Developer */}
+              <div className="p-4 rounded-xl bg-slate-900/80 border border-purple-500/30 space-y-3">
+                <h4 className="font-semibold text-slate-100">
+                  QA Lead Approval Before Sending to Developer
+                </h4>
+                <div>
+                  <label className="text-slate-400 block mb-1">Target Developer Team</label>
+                  <select
+                    value={bugTeam}
+                    onChange={(e) => setBugTeam(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-[#070B14] border border-slate-700 text-slate-100"
+                  >
+                    <option>Frontend & Checkout Dev Team</option>
+                    <option>Backend / API Team</option>
+                    <option>QA Automation Team</option>
+                    <option>DevOps / Infra Team</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">QA Lead Notes for Developer</label>
+                  <textarea
+                    rows={2}
+                    value={bugNotes}
+                    onChange={(e) => setBugNotes(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-[#070B14] border border-slate-700 text-slate-100"
+                    placeholder="Add context or priority instructions for the developer..."
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => handleBugDecision('Approved & Sent to Developer')}
+                    className="flex-1 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold text-white inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Send className="w-4 h-4" /> Approve & Send to Dev
+                  </button>
+                  <button
+                    onClick={() => handleBugDecision('Rejected / Closed')}
+                    className="py-2.5 px-4 rounded-lg bg-red-600/80 hover:bg-red-500 font-semibold text-white inline-flex items-center justify-center gap-1.5"
+                  >
+                    <XCircle className="w-4 h-4" /> Reject
+                  </button>
+                </div>
+                {selectedBug.sent_to_dev_at && (
+                  <div className="text-[11px] text-emerald-400">
+                    Sent to {selectedBug.assigned_team} at{' '}
+                    {new Date(selectedBug.sent_to_dev_at).toLocaleString()}
+                  </div>
+                )}
               </div>
             </div>
           </div>

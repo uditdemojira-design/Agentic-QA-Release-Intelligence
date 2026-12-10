@@ -61,7 +61,7 @@ Return JSON:
       aiResult.promptTokens,
       aiResult.outputTokens,
       'Success',
-      `Synthesized release recommendation (${gate.verdict}) via Gemini.`,
+      `Synthesized release recommendation (${gate.verdict}) via AI (${aiResult.model}).`,
       now
     );
   } else {

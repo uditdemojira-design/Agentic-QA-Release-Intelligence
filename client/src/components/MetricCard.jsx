@@ -1,6 +1,6 @@
 import React from 'react';
 
-export function MetricCard({ title, value, subtitle, icon: Icon, accent = 'blue' }) {
+export function MetricCard({ title, value, subtitle, icon: Icon, accent = 'blue', onClick }) {
   const accentMap = {
     blue: 'bg-blue-500/15 text-blue-400 border-blue-500/30',
     green: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
@@ -10,8 +10,16 @@ export function MetricCard({ title, value, subtitle, icon: Icon, accent = 'blue'
     cyan: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
   };
 
+  const Tag = onClick ? 'button' : 'div';
+
   return (
-    <div className="enterprise-card-hover p-4 flex items-center justify-between gap-4">
+    <Tag
+      type={onClick ? 'button' : undefined}
+      onClick={onClick}
+      className={`enterprise-card-hover p-4 flex items-center justify-between gap-4 text-left w-full ${
+        onClick ? 'cursor-pointer' : ''
+      }`}
+    >
       <div className="flex items-center gap-3.5 min-w-0">
         <div
           className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${
@@ -28,6 +36,6 @@ export function MetricCard({ title, value, subtitle, icon: Icon, accent = 'blue'
           )}
         </div>
       </div>
-    </div>
+    </Tag>
   );
 }

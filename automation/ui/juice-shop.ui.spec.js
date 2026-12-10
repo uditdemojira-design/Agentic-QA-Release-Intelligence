@@ -1,9 +1,33 @@
 import { test, expect } from '@playwright/test';
+import fs from 'fs';
+import path from 'path';
 import { JuiceShopPage } from './pages/JuiceShopPage.js';
 
-test.describe.serial('OWASP Juice Shop E2E Customer Workflows', () => {
+test.describe('OWASP Juice Shop E2E Customer Workflows', () => {
   const uniqueEmail = `qa_ui_${Date.now()}@juice-test.local`;
+  const regEmail = `qa_ui_reg_${Date.now()}@juice-test.local`;
   const password = 'QaUiPassword123!';
+
+  test.afterEach(async ({ page }) => {
+    const liveFile = process.env.QA_UI_LIVE_FILE;
+    if (liveFile) {
+      const livePng = path.join(path.dirname(liveFile), 'live-latest.png');
+      await page.screenshot({ path: livePng }).catch(() => {});
+    }
+  });
+
+  test.beforeAll(async ({ request }) => {
+    const baseUrl = (process.env.TARGET_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+    await request.post(`${baseUrl}/api/Users`, {
+      data: {
+        email: uniqueEmail,
+        password,
+        passwordRepeat: password,
+        securityQuestion: { id: 1, question: 'Your eldest siblings middle name?' },
+        securityAnswer: 'QA',
+      },
+    }).catch(() => {});
+  });
 
   test('01. Catalog home page loads and welcome banner dismisses', async ({ page }) => {
     const js = new JuiceShopPage(page);
@@ -13,7 +37,7 @@ test.describe.serial('OWASP Juice Shop E2E Customer Workflows', () => {
 
   test('02. Customer registration with valid details', async ({ page }) => {
     const js = new JuiceShopPage(page);
-    await js.register({ email: uniqueEmail, password });
+    await js.register({ email: regEmail, password });
     await expect(page).toHaveURL(/#\/login/);
   });
 

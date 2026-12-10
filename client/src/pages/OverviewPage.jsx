@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   CheckCircle2,
   XCircle,
@@ -10,7 +10,11 @@ import {
   ArrowRight,
   Activity,
   ExternalLink,
+  Play,
+  Loader2,
+  RotateCcw,
 } from 'lucide-react';
+import { api } from '../api/client';
 import {
   ResponsiveContainer,
   PieChart,
@@ -28,12 +32,61 @@ import { WorkflowPipeline } from '../components/WorkflowPipeline';
 import { StatusBadge } from '../components/StatusBadge';
 import { EmptyState, LoadingSkeleton } from '../components/EmptyState';
 
+const QUICK_REQUIREMENT = `Verify OWASP Juice Shop core e-commerce release:
+1. New user registration with email, password, and security question.
+2. User authentication (valid login & invalid credential rejection).
+3. Product catalog search and product details inspection.
+4. Shopping basket operations (add item, update quantity, unauthorized access blocked).
+5. End-to-end checkout flow (delivery address, delivery method, payment, order confirmation).`;
+
 export function OverviewPage({
   dashboard,
   loading,
   onNavigate,
   onSelectRun,
+  geminiConfigured,
+  toast,
 }) {
+  const [launching, setLaunching] = useState(false);
+  const [rerunning, setRerunning] = useState(false);
+
+  const handleRerunCurrent = async (e) => {
+    e?.stopPropagation();
+    if (rerunning || !activeRun?.id) return;
+    setRerunning(true);
+    try {
+      toast?.(`Re-running ${activeRun.release_id} — opening AI Workflow...`, 'info');
+      onNavigate('workflow');
+      await api.runApiSuite(activeRun.id);
+      await api.runUiSuite(activeRun.id);
+      const tr = await api.runDefectTriage(activeRun.id);
+      if (!tr?.defectsCreated) {
+        await api.evaluateRelease(activeRun.id);
+      }
+    } catch (err) {
+      toast?.(err.message, 'error');
+    } finally {
+      setRerunning(false);
+    }
+  };
+
+  const handleQuickLaunch = async (e) => {
+    e?.stopPropagation();
+    if (launching) return;
+    setLaunching(true);
+    try {
+      const created = await api.createWorkflow({ requirement: QUICK_REQUIREMENT });
+      onSelectRun(created.id);
+      toast?.(`Started ${created.release_id} — redirecting to AI Workflow...`, 'info');
+      onNavigate('workflow');
+      api.runTestDesign(created.id, !geminiConfigured).catch(() => {});
+    } catch (err) {
+      toast?.(err.message, 'error');
+    } finally {
+      setLaunching(false);
+    }
+  };
+
   if (loading) return <LoadingSkeleton rows={4} />;
 
   if (!dashboard || !dashboard.hasData) {
@@ -100,7 +153,12 @@ export function OverviewPage({
     <div className="space-y-5">
       {/* A. Release Status Banner */}
       <div
-        className={`rounded-xl border bg-gradient-to-r p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5 ${bannerTheme}`}
+        onClick={() => onNavigate('release')}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => e.key === 'Enter' && onNavigate('release')}
+        className={`rounded-xl border bg-gradient-to-r p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5 cursor-pointer hover:brightness-110 transition-all ${bannerTheme}`}
+        title="Click to open Release Readiness & Sign-off"
       >
         <div className="flex items-center gap-4">
           <div
@@ -135,16 +193,23 @@ export function OverviewPage({
               <StatusBadge value={activeRun.status} />
             </div>
             <p className="text-sm text-slate-300 mt-1">
-              {releaseDecision?.blockers?.length
-                ? `${releaseDecision.blockers.length} release blocker(s) identified. Review Release Readiness.`
+              {verdict === 'NO-GO' && releaseDecision?.blockers?.length
+                ? `${releaseDecision.blockers.length} release blocker(s) found — resolve before production release.`
+                : verdict === 'GO WITH RISKS' &&
+                  defectSummary.critical === 0 &&
+                  defectSummary.high === 0 &&
+                  (defectSummary.medium > 0 || defectSummary.low > 0)
+                ? `Non-blocking ${defectSummary.medium} Medium / ${defectSummary.low} Low issue(s) found — safe to release with monitoring.`
+                : verdict === 'GO WITH RISKS'
+                ? `${metrics.passedTests}/${metrics.totalTests} passed with non-blocking warnings — review before sign-off.`
                 : metrics.totalTests > 0
-                ? `${metrics.passedTests}/${metrics.totalTests} automated checks passed (${metrics.passRate}%).`
+                ? `All critical checks passed (${metrics.passedTests}/${metrics.totalTests}) with zero blocking defects.`
                 : 'Workflow initialized. Execute test suites to compute release verdict.'}
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-6 lg:gap-8 items-center">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-6 items-center">
           <div>
             <div className="text-xs text-slate-400 mb-1">Recommendation</div>
             <StatusBadge value={verdict} className="text-sm px-3 py-1 font-bold" />
@@ -175,6 +240,36 @@ export function OverviewPage({
               {new Date(activeRun.started_at).toLocaleString()}
             </div>
           </div>
+          <div className="col-span-3 lg:col-span-1 flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={handleRerunCurrent}
+              disabled={rerunning || launching}
+              className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs font-semibold text-slate-100 border border-slate-600 inline-flex items-center gap-1.5 whitespace-nowrap"
+              title={`Re-run execution for ${activeRun.release_id}`}
+            >
+              {rerunning ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <RotateCcw className="w-3.5 h-3.5 text-cyan-400" />
+              )}
+              {rerunning ? 'Re-running...' : `Re-run ${activeRun.release_id}`}
+            </button>
+            <button
+              type="button"
+              onClick={handleQuickLaunch}
+              disabled={launching || rerunning}
+              className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-semibold text-white inline-flex items-center gap-1.5 shadow-lg shadow-blue-950/40 whitespace-nowrap"
+              title="Trigger a new Agentic QA run and open AI Workflow"
+            >
+              {launching ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Play className="w-3.5 h-3.5" />
+              )}
+              {launching ? 'Starting...' : 'Trigger New QA Run'}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -186,6 +281,7 @@ export function OverviewPage({
           subtitle={`${metrics.apiCount} API • ${metrics.uiCount} UI`}
           icon={FlaskConical}
           accent="blue"
+          onClick={() => onNavigate('api-testing', { status: 'all' })}
         />
         <MetricCard
           title="Passed"
@@ -193,6 +289,7 @@ export function OverviewPage({
           subtitle={`${metrics.passRate}% pass rate`}
           icon={CheckCircle2}
           accent="green"
+          onClick={() => onNavigate('api-testing', { status: 'passed' })}
         />
         <MetricCard
           title="Failed"
@@ -200,6 +297,11 @@ export function OverviewPage({
           subtitle={`${defectSummary.total} triaged defect(s)`}
           icon={XCircle}
           accent="red"
+          onClick={() =>
+            defectSummary.total > 0
+              ? onNavigate('defects')
+              : onNavigate(metrics.uiPassed < metrics.uiCount ? 'ui-automation' : 'api-testing', { status: 'failed' })
+          }
         />
         <MetricCard
           title="Skipped"
@@ -207,6 +309,7 @@ export function OverviewPage({
           subtitle={`Human gate: ${releaseDecision?.human_status || 'Pending'}`}
           icon={MinusCircle}
           accent="amber"
+          onClick={() => onNavigate('ui-automation', { status: 'skipped' })}
         />
       </div>
 
@@ -240,16 +343,23 @@ export function OverviewPage({
                     <Tooltip
                       contentStyle={{
                         backgroundColor: '#090E1A',
-                        borderColor: '#1E293B',
+                        borderColor: '#334155',
                         borderRadius: '8px',
                         fontSize: '12px',
+                        color: '#F1F5F9',
                       }}
+                      itemStyle={{ color: '#F1F5F9' }}
+                      labelStyle={{ color: '#94A3B8' }}
                     />
                   </PieChart>
                 </ResponsiveContainer>
               </div>
-              <div className="space-y-2 text-xs flex-1">
-                <div className="flex items-center justify-between">
+              <div className="space-y-1.5 text-xs flex-1">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('api-testing', { status: 'passed' })}
+                  className="w-full flex items-center justify-between px-2 py-1 rounded hover:bg-slate-800/60 transition-colors cursor-pointer"
+                >
                   <span className="flex items-center gap-2 text-slate-300">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
                     Passed
@@ -257,8 +367,17 @@ export function OverviewPage({
                   <span className="font-semibold text-slate-100">
                     {metrics.passedTests} ({metrics.passRate}%)
                   </span>
-                </div>
-                <div className="flex items-center justify-between">
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNavigate(
+                      metrics.uiPassed < metrics.uiCount ? 'ui-automation' : 'api-testing',
+                      { status: 'failed' }
+                    )
+                  }
+                  className="w-full flex items-center justify-between px-2 py-1 rounded hover:bg-slate-800/60 transition-colors cursor-pointer"
+                >
                   <span className="flex items-center gap-2 text-slate-300">
                     <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
                     Failed
@@ -266,8 +385,12 @@ export function OverviewPage({
                   <span className="font-semibold text-slate-100">
                     {metrics.failedTests}
                   </span>
-                </div>
-                <div className="flex items-center justify-between">
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('ui-automation', { status: 'skipped' })}
+                  className="w-full flex items-center justify-between px-2 py-1 rounded hover:bg-slate-800/60 transition-colors cursor-pointer"
+                >
                   <span className="flex items-center gap-2 text-slate-300">
                     <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
                     Skipped
@@ -275,7 +398,7 @@ export function OverviewPage({
                   <span className="font-semibold text-slate-100">
                     {metrics.skippedTests}
                   </span>
-                </div>
+                </button>
               </div>
             </div>
           )}
@@ -303,8 +426,12 @@ export function OverviewPage({
             </div>
           </div>
 
-          <div className="space-y-4 my-auto">
-            <div>
+          <div className="space-y-3 my-auto">
+            <button
+              type="button"
+              onClick={() => onNavigate('api-testing', { status: 'all' })}
+              className="w-full text-left p-2 rounded-lg hover:bg-slate-800/50 transition-colors cursor-pointer"
+            >
               <div className="flex justify-between text-xs mb-1.5">
                 <span className="text-slate-300 font-medium">API Tests (Playwright)</span>
                 <span className="text-slate-200 font-semibold">
@@ -317,8 +444,12 @@ export function OverviewPage({
                   style={{ width: `${apiPct}%` }}
                 />
               </div>
-            </div>
-            <div>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('ui-automation', { status: 'all' })}
+              className="w-full text-left p-2 rounded-lg hover:bg-slate-800/50 transition-colors cursor-pointer"
+            >
               <div className="flex justify-between text-xs mb-1.5">
                 <span className="text-slate-300 font-medium">UI E2E Tests (Chromium)</span>
                 <span className="text-slate-200 font-semibold">
@@ -331,7 +462,7 @@ export function OverviewPage({
                   style={{ width: `${uiPct}%` }}
                 />
               </div>
-            </div>
+            </button>
           </div>
         </div>
 
@@ -369,31 +500,35 @@ export function OverviewPage({
                     <Tooltip
                       contentStyle={{
                         backgroundColor: '#090E1A',
-                        borderColor: '#1E293B',
+                        borderColor: '#334155',
                         borderRadius: '8px',
                         fontSize: '12px',
+                        color: '#F1F5F9',
                       }}
+                      itemStyle={{ color: '#F1F5F9' }}
+                      labelStyle={{ color: '#94A3B8' }}
                     />
                   </PieChart>
                 </ResponsiveContainer>
               </div>
-              <div className="space-y-2 text-xs flex-1">
-                <div className="flex justify-between">
-                  <span className="text-red-400">Critical</span>
-                  <span className="font-semibold text-slate-100">{defectSummary.critical}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-orange-400">High</span>
-                  <span className="font-semibold text-slate-100">{defectSummary.high}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-amber-400">Medium</span>
-                  <span className="font-semibold text-slate-100">{defectSummary.medium}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-cyan-400">Low</span>
-                  <span className="font-semibold text-slate-100">{defectSummary.low}</span>
-                </div>
+              <div className="space-y-1 text-xs flex-1">
+                {[
+                  { label: 'Critical', count: defectSummary.critical, color: 'text-red-400' },
+                  { label: 'High', count: defectSummary.high, color: 'text-orange-400' },
+                  { label: 'Medium', count: defectSummary.medium, color: 'text-amber-400' },
+                  { label: 'Low', count: defectSummary.low, color: 'text-cyan-400' },
+                ].map((sev) => (
+                  <button
+                    key={sev.label}
+                    type="button"
+                    onClick={() => onNavigate('defects', { severity: sev.label })}
+                    className="w-full flex justify-between items-center px-2 py-1 rounded hover:bg-slate-800/60 transition-colors cursor-pointer"
+                    title={`Inspect ${sev.label} defects`}
+                  >
+                    <span className={sev.color}>{sev.label}</span>
+                    <span className="font-semibold text-slate-100">{sev.count} →</span>
+                  </button>
+                ))}
               </div>
             </div>
           )}
@@ -401,7 +536,7 @@ export function OverviewPage({
       </div>
 
       {/* E. Workflow Progress */}
-      <WorkflowPipeline agentStates={agentStates} durationSec={durationSec} />
+      <WorkflowPipeline agentStates={agentStates} durationSec={durationSec} onNavigate={onNavigate} />
 
       {/* F. Recent Runs, Execution Trend & Release Recommendation Details */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -455,10 +590,13 @@ export function OverviewPage({
                 <Tooltip
                   contentStyle={{
                     backgroundColor: '#090E1A',
-                    borderColor: '#1E293B',
+                    borderColor: '#334155',
                     borderRadius: '8px',
                     fontSize: '12px',
+                    color: '#F1F5F9',
                   }}
+                  itemStyle={{ color: '#F1F5F9' }}
+                  labelStyle={{ color: '#94A3B8' }}
                 />
                 <Bar dataKey="passed" name="Passed" fill="#10B981" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="failed" name="Failed" fill="#EF4444" radius={[4, 4, 0, 0]} />

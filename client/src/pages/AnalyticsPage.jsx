@@ -59,10 +59,13 @@ export function AnalyticsPage({ toast }) {
                 <Tooltip
                   contentStyle={{
                     backgroundColor: '#090E1A',
-                    borderColor: '#1E293B',
+                    borderColor: '#334155',
                     borderRadius: '8px',
                     fontSize: '12px',
+                    color: '#F1F5F9',
                   }}
+                  itemStyle={{ color: '#F1F5F9' }}
+                  labelStyle={{ color: '#94A3B8' }}
                 />
                 <Line
                   type="monotone"
@@ -91,10 +94,13 @@ export function AnalyticsPage({ toast }) {
                 <Tooltip
                   contentStyle={{
                     backgroundColor: '#090E1A',
-                    borderColor: '#1E293B',
+                    borderColor: '#334155',
                     borderRadius: '8px',
                     fontSize: '12px',
+                    color: '#F1F5F9',
                   }}
+                  itemStyle={{ color: '#F1F5F9' }}
+                  labelStyle={{ color: '#94A3B8' }}
                 />
                 <Bar dataKey="avgApiMs" name="Avg API (ms)" fill="#06B6D4" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="defects" name="Defects" fill="#EF4444" radius={[4, 4, 0, 0]} />

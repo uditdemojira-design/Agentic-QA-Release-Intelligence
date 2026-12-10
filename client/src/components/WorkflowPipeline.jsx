@@ -9,14 +9,14 @@ import {
 } from 'lucide-react';
 
 const STAGES = [
-  { key: 'testDesign', label: 'Test Design' },
-  { key: 'apiTesting', label: 'API Testing' },
-  { key: 'uiAutomation', label: 'UI Testing' },
-  { key: 'defectTriage', label: 'Defect Triage' },
-  { key: 'releaseIntelligence', label: 'Release Analysis' },
+  { key: 'testDesign', label: 'Test Design', page: 'test-design' },
+  { key: 'apiTesting', label: 'API Testing', page: 'api-testing' },
+  { key: 'uiAutomation', label: 'UI Testing', page: 'ui-automation' },
+  { key: 'defectTriage', label: 'Defect Triage', page: 'defects' },
+  { key: 'releaseIntelligence', label: 'Release Analysis', page: 'release' },
 ];
 
-export function WorkflowPipeline({ agentStates = {}, durationSec = 0 }) {
+export function WorkflowPipeline({ agentStates = {}, durationSec = 0, onNavigate }) {
   const getIcon = (state) => {
     switch (state) {
       case 'Completed':
@@ -60,7 +60,12 @@ export function WorkflowPipeline({ agentStates = {}, durationSec = 0 }) {
           const state = agentStates[stage.key] || 'Pending';
           return (
             <React.Fragment key={stage.key}>
-              <div className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-[#090E1A] border border-slate-800/80 min-w-[155px] flex-1">
+              <button
+                type="button"
+                onClick={() => onNavigate && onNavigate(stage.page)}
+                className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-[#090E1A] border border-slate-800/80 hover:border-blue-500/40 hover:bg-[#10182B] transition-colors min-w-[155px] flex-1 text-left cursor-pointer"
+                title={`Open ${stage.label}`}
+              >
                 <div className="w-7 h-7 rounded-full bg-slate-800/80 flex items-center justify-center shrink-0">
                   {getIcon(state)}
                 </div>
@@ -72,7 +77,7 @@ export function WorkflowPipeline({ agentStates = {}, durationSec = 0 }) {
                     {state}
                   </div>
                 </div>
-              </div>
+              </button>
               {idx < STAGES.length - 1 && (
                 <ArrowRight className="w-4 h-4 text-slate-600 hidden xl:block shrink-0" />
               )}

@@ -5,6 +5,11 @@ import { runApiTestingAgent } from '../agents/apiTestingAgent.js';
 import { runUiAutomationAgent } from '../agents/uiAutomationAgent.js';
 import { runDefectTriageAgent } from '../agents/defectTriageAgent.js';
 import { runReleaseIntelligenceAgent } from '../agents/releaseIntelligenceAgent.js';
+import {
+  markRunTerminated,
+  isRunTerminated,
+  clearRunTerminated,
+} from './processRegistry.js';
 
 // In-memory lock to prevent duplicate concurrent execution on the same run or stage
 const activeRunLocks = new Set();
@@ -227,6 +232,7 @@ export async function executeApiTestingStage(runId) {
   }
 
   try {
+    clearRunTerminated(runId);
     updateRunState(runId, {
       status: 'Running',
       currentStage: 'api_testing',
@@ -239,11 +245,19 @@ export async function executeApiTestingStage(runId) {
       targetUrl: run.target_url,
     });
 
+    if (isRunTerminated(runId)) {
+      return { ...result, terminated: true };
+    }
+
     const status = result.total > 0 ? 'Completed' : 'Failed';
     updateRunState(runId, {
       status: 'Pending',
       currentStage: 'ui_automation',
-      agentStates: { apiTesting: status },
+      agentStates: {
+        apiTesting: status,
+        defectTriage: 'Pending',
+        releaseIntelligence: 'Pending',
+      },
     });
     logAgentEvent(
       runId,
@@ -282,6 +296,7 @@ export async function executeUiAutomationStage(runId) {
   }
 
   try {
+    clearRunTerminated(runId);
     updateRunState(runId, {
       status: 'Running',
       currentStage: 'ui_automation',
@@ -294,11 +309,19 @@ export async function executeUiAutomationStage(runId) {
       targetUrl: run.target_url,
     });
 
+    if (isRunTerminated(runId)) {
+      return { ...result, terminated: true };
+    }
+
     const status = result.total > 0 ? 'Completed' : 'Failed';
     updateRunState(runId, {
       status: 'Pending',
       currentStage: 'defect_triage',
-      agentStates: { uiAutomation: status },
+      agentStates: {
+        uiAutomation: status,
+        defectTriage: 'Pending',
+        releaseIntelligence: 'Pending',
+      },
     });
     logAgentEvent(
       runId,
@@ -481,4 +504,44 @@ export function approveReleaseCheckpoint(runId, { decision, reviewerName = 'QA L
   );
 
   return db.prepare('SELECT * FROM workflow_runs WHERE id = ?').get(runId);
+}
+
+/**
+ * Terminates an active workflow execution, kills any running Playwright process,
+ * releases the stage lock, and marks running stages as Failed/Terminated.
+ */
+export function terminateWorkflowRun(runId, reason = 'Terminated by QA Lead') {
+  const db = getDb();
+  const run = db.prepare('SELECT * FROM workflow_runs WHERE id = ?').get(runId);
+  if (!run) throw new Error(`Workflow run ${runId} not found.`);
+
+  const killedProcess = markRunTerminated(runId);
+  activeRunLocks.delete(runId);
+
+  const states = JSON.parse(run.agent_states || '{}');
+  const nextStates = { ...states };
+  for (const [k, v] of Object.entries(nextStates)) {
+    if (v === 'Running') {
+      nextStates[k] = 'Failed';
+    }
+  }
+
+  const now = new Date().toISOString();
+  const durationMs = Math.max(0, new Date(now).getTime() - new Date(run.started_at).getTime());
+
+  const updated = updateRunState(runId, {
+    status: 'Failed',
+    agentStates: nextStates,
+    completedAt: now,
+    durationMs,
+  });
+
+  logAgentEvent(
+    runId,
+    'Orchestrator',
+    'Failed',
+    `${reason}${killedProcess ? ' (active test process terminated)' : ''}.`
+  );
+
+  return updated;
 }

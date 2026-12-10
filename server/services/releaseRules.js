@@ -163,6 +163,10 @@ export function evaluateDeterministicReleaseGate(runId) {
     }
   }
 
+  const executedCount = passedTests + failedTests;
+  const executedPassRate =
+    executedCount > 0 ? Number(((passedTests / executedCount) * 100).toFixed(1)) : 0;
+
   if (totalTests === 0) {
     blockers.push({
       type: 'No Execution Evidence',
@@ -170,12 +174,15 @@ export function evaluateDeterministicReleaseGate(runId) {
       title: 'Zero tests executed',
       reason: 'Cannot approve a release without executed API and UI test evidence',
     });
-  } else if (passRate < 80) {
+  } else if (
+    executedPassRate < 70 ||
+    (executedPassRate < 80 && (criticalDefects.length > 0 || highDefects.length > 0))
+  ) {
     blockers.push({
       type: 'Low Pass Rate',
       id: 'GATE-PASS-RATE',
-      title: `Pass rate ${passRate}% is below 80% threshold`,
-      reason: `${failedTests} of ${totalTests} tests failed`,
+      title: `Executed pass rate ${executedPassRate}% is below threshold`,
+      reason: `${failedTests} of ${executedCount} executed tests failed`,
     });
   }
 

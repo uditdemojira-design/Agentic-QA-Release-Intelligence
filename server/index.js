@@ -17,6 +17,7 @@ import {
   completeDefectReviewCheckpoint,
   executeReleaseIntelligenceStage,
   approveReleaseCheckpoint,
+  terminateWorkflowRun,
 } from './services/orchestrator.js';
 
 const allowedOrigins = [
@@ -248,22 +249,18 @@ app.get('/api/dashboard', (req, res) => {
       rejected: defects.filter((d) => d.approval_status === 'Rejected').length,
     },
     agentStates: JSON.parse(activeRun.agent_states || '{}'),
-    releaseDecision: releaseDecisionRow
-      ? {
-          ...releaseDecisionRow,
-          score_breakdown: JSON.parse(releaseDecisionRow.score_breakdown || '[]'),
-          blockers: JSON.parse(releaseDecisionRow.blockers || '[]'),
-          risk_radar: JSON.parse(releaseDecisionRow.risk_radar || '[]'),
-        }
-      : {
-          verdict: gate.verdict,
-          confidence_score: gate.confidenceScore,
-          score_breakdown: gate.scoreBreakdown,
-          blockers: gate.blockers,
-          risk_radar: gate.riskRadar,
-          reasoning: 'Preliminary deterministic evaluation (run Release Intelligence Agent for full synthesis).',
-          human_status: 'Pending',
-        },
+    releaseDecision: {
+      ...(releaseDecisionRow || {}),
+      verdict: gate.verdict,
+      confidence_score: gate.confidenceScore,
+      score_breakdown: gate.scoreBreakdown,
+      blockers: gate.blockers,
+      risk_radar: gate.riskRadar,
+      reasoning:
+        releaseDecisionRow?.reasoning ||
+        'Preliminary deterministic evaluation (run Release Intelligence Agent for full synthesis).',
+      human_status: releaseDecisionRow?.human_status || 'Pending',
+    },
     riskRadar: gate.riskRadar,
     trends,
     recentActivity,
@@ -343,16 +340,34 @@ app.get('/api/workflows/:id', (req, res) => {
   const aiEvaluations = db
     .prepare('SELECT * FROM ai_evaluations WHERE run_id = ? ORDER BY id ASC')
     .all(run.id);
+  const bugTickets = db
+    .prepare('SELECT * FROM bug_tickets WHERE run_id = ? ORDER BY created_at DESC')
+    .all(run.id);
+
+  let liveUiTests = [];
+  const parsedStates = JSON.parse(run.agent_states || '{}');
+  if (parsedStates.uiAutomation === 'Running') {
+    const liveFile = path.join(config.artifactsDir, 'runs', run.id, 'ui', 'ui-live-status.json');
+    if (fs.existsSync(liveFile)) {
+      try {
+        liveUiTests = JSON.parse(fs.readFileSync(liveFile, 'utf-8'));
+      } catch {
+        liveUiTests = [];
+      }
+    }
+  }
 
   res.json({
     run: {
       ...run,
-      agent_states: JSON.parse(run.agent_states || '{}'),
+      agent_states: parsedStates,
     },
     logs,
     testCases,
     executions,
+    liveUiTests,
     defects,
+    bugTickets,
     approvals,
     releaseDecision: releaseDecision
       ? {
@@ -447,6 +462,18 @@ app.post('/api/workflows/:id/approve-release', (req, res) => {
   }
 });
 
+app.post('/api/workflows/:id/terminate', (req, res) => {
+  try {
+    const updated = terminateWorkflowRun(req.params.id, req.body?.reason);
+    res.json({
+      ...updated,
+      agent_states: JSON.parse(updated.agent_states || '{}'),
+    });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 /**
  * Test Cases CRUD (Test Design Studio)
  */
@@ -531,6 +558,105 @@ app.put('/api/defects/:id', (req, res) => {
   );
 
   res.json(db.prepare('SELECT * FROM defects WHERE id = ?').get(req.params.id));
+});
+
+/**
+ * Internal Demo Bug Tracker (Jira-ready ticket preview & QA Lead approval before sending to Dev)
+ */
+app.get('/api/bugs', (req, res) => {
+  const db = getDb();
+  const { runId } = req.query;
+  const rows = runId
+    ? db.prepare('SELECT * FROM bug_tickets WHERE run_id = ? ORDER BY created_at DESC').all(runId)
+    : db.prepare('SELECT * FROM bug_tickets ORDER BY created_at DESC').all();
+  res.json(rows);
+});
+
+app.post('/api/defects/:id/log-bug', (req, res) => {
+  const db = getDb();
+  const defect = db.prepare('SELECT * FROM defects WHERE id = ?').get(req.params.id);
+  if (!defect) return res.status(404).json({ error: 'Defect not found.' });
+
+  const existing = db.prepare('SELECT * FROM bug_tickets WHERE defect_id = ?').get(defect.id);
+  if (existing) return res.json(existing);
+
+  const count = db.prepare('SELECT COUNT(*) as c FROM bug_tickets').get().c;
+  const bugId = `BUG-${101 + count}`;
+  const now = new Date().toISOString();
+  const classification = defect.reclassified_to || defect.classification;
+  const defaultTeam =
+    classification === 'Test Automation Issue'
+      ? 'QA Automation Team'
+      : classification === 'Environment Issue'
+      ? 'DevOps / Infra Team'
+      : 'Frontend & Checkout Dev Team';
+
+  const assignedTeam = req.body?.assignedTeam || defaultTeam;
+
+  db.prepare(`
+    INSERT INTO bug_tickets (
+      id, defect_id, run_id, title, description, reproduction_steps,
+      expected_result, actual_result, severity, priority, classification,
+      evidence_ref, assigned_team, ticket_status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Awaiting QA Lead Approval', ?)
+  `).run(
+    bugId,
+    defect.id,
+    defect.run_id,
+    defect.title,
+    defect.description,
+    defect.reproduction_steps,
+    defect.expected_result,
+    defect.actual_result,
+    defect.severity,
+    defect.priority,
+    classification,
+    defect.evidence_ref,
+    assignedTeam,
+    now
+  );
+
+  db.prepare(`
+    INSERT INTO agent_logs (run_id, agent_name, status, message, created_at)
+    VALUES (?, 'Bug Tracker', 'Awaiting Human Approval', ?, ?)
+  `).run(
+    defect.run_id,
+    `Created internal bug ticket ${bugId} for ${defect.id}. Awaiting QA Lead approval before sending to ${assignedTeam}.`,
+    now
+  );
+
+  res.status(201).json(db.prepare('SELECT * FROM bug_tickets WHERE id = ?').get(bugId));
+});
+
+app.post('/api/bugs/:id/approve-send', (req, res) => {
+  const db = getDb();
+  const bug = db.prepare('SELECT * FROM bug_tickets WHERE id = ?').get(req.params.id);
+  if (!bug) return res.status(404).json({ error: 'Bug ticket not found.' });
+
+  const { decision = 'Approved & Sent to Developer', assignedTeam, notes = '', reviewerName = 'QA Lead' } = req.body || {};
+  const now = new Date().toISOString();
+  const sentAt = decision === 'Approved & Sent to Developer' ? now : null;
+
+  db.prepare(`
+    UPDATE bug_tickets
+    SET ticket_status = ?,
+        assigned_team = COALESCE(?, assigned_team),
+        qa_approved_by = ?,
+        qa_approval_notes = ?,
+        sent_to_dev_at = COALESCE(?, sent_to_dev_at)
+    WHERE id = ?
+  `).run(decision, assignedTeam ?? null, reviewerName, notes, sentAt, bug.id);
+
+  db.prepare(`
+    INSERT INTO agent_logs (run_id, agent_name, status, message, created_at)
+    VALUES (?, 'QA Lead (Bug Approval)', 'Completed', ?, ?)
+  `).run(
+    bug.run_id,
+    `${bug.id} marked "${decision}" by ${reviewerName}${assignedTeam ? ` → ${assignedTeam}` : ''}.`,
+    now
+  );
+
+  res.json(db.prepare('SELECT * FROM bug_tickets WHERE id = ?').get(bug.id));
 });
 
 /**
@@ -670,10 +796,15 @@ app.put('/api/settings', (req, res) => {
 /**
  * Downloadable Reports
  */
-app.get('/api/reports/:runId/:type', (req, res) => {
+app.get('/api/reports/:runId/:type', async (req, res) => {
   try {
-    const format = req.query.format === 'json' ? 'json' : 'html';
-    const report = buildReport(req.params.runId, req.params.type, format);
+    const format =
+      req.query.format === 'json'
+        ? 'json'
+        : req.query.format === 'pdf'
+        ? 'pdf'
+        : 'html';
+    const report = await buildReport(req.params.runId, req.params.type, format);
     res.setHeader('Content-Type', report.contentType);
     res.setHeader('Content-Disposition', `attachment; filename="${report.filename}"`);
     res.send(report.content);

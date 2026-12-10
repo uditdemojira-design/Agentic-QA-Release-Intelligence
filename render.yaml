@@ -14,6 +14,8 @@ services:
         value: "https://demo.owasp-juice.shop"
       - key: TARGET_ENVIRONMENT
         value: "render-cloud"
+      - key: AI_PROVIDER
+        value: "groq"
       - key: GEMINI_MODEL
         value: "gemini-2.5-flash"
       - key: GROQ_MODEL

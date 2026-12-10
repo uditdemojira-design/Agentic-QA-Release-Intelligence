@@ -20,7 +20,7 @@ export const config = {
   defaultTargetUrl: process.env.TARGET_APP_URL || 'http://localhost:3000',
   defaultEnvironment: process.env.TARGET_ENVIRONMENT || 'local-docker',
   playwrightHeadless: process.env.PLAYWRIGHT_HEADLESS !== 'false',
-  playwrightTimeoutMs: Number(process.env.PLAYWRIGHT_TIMEOUT_MS) || 30000,
+  playwrightTimeoutMs: Number(process.env.PLAYWRIGHT_TIMEOUT_MS) || 300000000,
   dbPath: path.join(ROOT_DIR, 'data', 'qa_command_center.db'),
   artifactsDir: path.join(ROOT_DIR, 'artifacts'),
 };

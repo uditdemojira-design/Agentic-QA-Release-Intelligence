@@ -13,6 +13,9 @@ const STYLE_MAP = {
 
   Running: 'bg-blue-500/15 text-blue-400 border-blue-500/30 animate-pulse',
   'Awaiting Human Approval': 'bg-purple-500/15 text-purple-300 border-purple-500/35',
+  'Awaiting QA Lead Approval': 'bg-purple-500/15 text-purple-300 border-purple-500/35',
+  'Approved & Sent to Developer': 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+  'Rejected / Closed': 'bg-red-500/15 text-red-400 border-red-500/30',
   Pending: 'bg-slate-500/15 text-slate-300 border-slate-500/30',
 
   Failed: 'bg-red-500/15 text-red-400 border-red-500/30',

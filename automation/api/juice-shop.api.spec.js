@@ -12,6 +12,19 @@ function recordResult(entry) {
     ...entry,
     executedAt: new Date().toISOString(),
   });
+  if (resultsFile) {
+    fs.mkdirSync(path.dirname(resultsFile), { recursive: true });
+    fs.writeFileSync(resultsFile, JSON.stringify(recordedResults, null, 2));
+  }
+}
+
+async function safeJson(res) {
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { rawBody: text.slice(0, 300), parseError: `Non-JSON HTTP ${res.status()} response` };
+  }
 }
 
 test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
@@ -84,7 +97,7 @@ test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
       expectedResult: 'HTTP 200 with non-empty version string',
       fn: async ({ setMeta, addAssertion }) => {
         const res = await request.get(`${targetUrl}/rest/admin/application-version`);
-        const body = await res.json();
+        const body = await safeJson(res);
         setMeta({ statusCode: res.status(), responsePayload: body });
         expect(res.status()).toBe(200);
         expect(typeof body.version).toBe('string');
@@ -103,7 +116,7 @@ test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
       expectedResult: 'HTTP 200 with config.application object',
       fn: async ({ setMeta, addAssertion }) => {
         const res = await request.get(`${targetUrl}/rest/admin/application-configuration`);
-        const body = await res.json();
+        const body = await safeJson(res);
         setMeta({ statusCode: res.status(), responsePayload: { keys: Object.keys(body.config || {}) } });
         expect(res.status()).toBe(200);
         expect(body.config).toBeDefined();
@@ -122,7 +135,7 @@ test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
       expectedResult: 'HTTP 200 with array of security questions',
       fn: async ({ setMeta, addAssertion }) => {
         const res = await request.get(`${targetUrl}/api/SecurityQuestions`);
-        const body = await res.json();
+        const body = await safeJson(res);
         setMeta({ statusCode: res.status(), responsePayload: { count: body.data?.length } });
         expect(res.status()).toBe(200);
         expect(Array.isArray(body.data)).toBe(true);
@@ -141,7 +154,7 @@ test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
       expectedResult: 'HTTP 200 with non-empty data array',
       fn: async ({ setMeta, addAssertion }) => {
         const res = await request.get(`${targetUrl}/rest/products/search?q=`);
-        const body = await res.json();
+        const body = await safeJson(res);
         setMeta({ statusCode: res.status(), responsePayload: { count: body.data?.length } });
         expect(res.status()).toBe(200);
         expect(body.data.length).toBeGreaterThan(10);
@@ -159,7 +172,7 @@ test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
       expectedResult: 'HTTP 200 with Apple products in data array',
       fn: async ({ setMeta, addAssertion }) => {
         const res = await request.get(`${targetUrl}/rest/products/search?q=Apple`);
-        const body = await res.json();
+        const body = await safeJson(res);
         setMeta({ statusCode: res.status(), responsePayload: body.data.slice(0, 2) });
         expect(res.status()).toBe(200);
         expect(body.data.some((p) => p.name.toLowerCase().includes('apple'))).toBe(true);
@@ -177,7 +190,7 @@ test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
       expectedResult: 'HTTP 200 with empty data array',
       fn: async ({ setMeta, addAssertion }) => {
         const res = await request.get(`${targetUrl}/rest/products/search?q=nonexistent_xyz_999`);
-        const body = await res.json();
+        const body = await safeJson(res);
         setMeta({ statusCode: res.status(), responsePayload: body });
         expect(res.status()).toBe(200);
         expect(body.data.length).toBe(0);
@@ -195,7 +208,7 @@ test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
       expectedResult: 'HTTP 200 with id, name, price fields',
       fn: async ({ setMeta, addAssertion }) => {
         const res = await request.get(`${targetUrl}/api/Products/1`);
-        const body = await res.json();
+        const body = await safeJson(res);
         setMeta({ statusCode: res.status(), responsePayload: body.data });
         expect(res.status()).toBe(200);
         expect(body.data.id).toBe(1);
@@ -214,7 +227,7 @@ test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
       expectedResult: 'HTTP 200 with challenges array',
       fn: async ({ setMeta, addAssertion }) => {
         const res = await request.get(`${targetUrl}/api/Challenges`);
-        const body = await res.json();
+        const body = await safeJson(res);
         setMeta({ statusCode: res.status(), responsePayload: { count: body.data?.length } });
         expect(res.status()).toBe(200);
         expect(Array.isArray(body.data)).toBe(true);
@@ -239,7 +252,7 @@ test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
           securityAnswer: 'QA',
         };
         const res = await request.post(`${targetUrl}/api/Users`, { data: payload });
-        const body = await res.json();
+        const body = await safeJson(res);
         setMeta({
           statusCode: res.status(),
           requestPayload: { email: uniqueEmail, password: '***' },
@@ -268,7 +281,7 @@ test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
           securityAnswer: 'QA',
         };
         const res = await request.post(`${targetUrl}/api/Users`, { data: payload });
-        const body = await res.json();
+        const body = await safeJson(res);
         setMeta({
           statusCode: res.status(),
           requestPayload: { email: uniqueEmail },
@@ -291,7 +304,7 @@ test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
         const res = await request.post(`${targetUrl}/rest/user/login`, {
           data: { email: uniqueEmail, password },
         });
-        const body = await res.json();
+        const body = await safeJson(res);
         setMeta({
           statusCode: res.status(),
           requestPayload: { email: uniqueEmail, password: '***' },
@@ -343,7 +356,7 @@ test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
             Cookie: `token=${authToken}`,
           },
         });
-        const body = await res.json();
+        const body = await safeJson(res);
         setMeta({ statusCode: res.status(), responsePayload: body });
         expect(res.status()).toBe(200);
         expect(body.user).toBeDefined();
@@ -379,7 +392,7 @@ test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
         const res = await request.get(`${targetUrl}/rest/basket/${basketId}`, {
           headers: { Authorization: `Bearer ${authToken}` },
         });
-        const body = await res.json();
+        const body = await safeJson(res);
         setMeta({ statusCode: res.status(), responsePayload: body.data });
         expect(res.status()).toBe(200);
         expect(body.data?.id).toBe(basketId);
@@ -401,7 +414,7 @@ test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
           headers: { Authorization: `Bearer ${authToken}` },
           data: payload,
         });
-        const body = await res.json();
+        const body = await safeJson(res);
         setMeta({
           statusCode: res.status(),
           requestPayload: payload,
@@ -428,7 +441,7 @@ test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
           headers: { Authorization: `Bearer ${authToken}` },
           data: payload,
         });
-        const body = await res.json();
+        const body = await safeJson(res);
         setMeta({
           statusCode: res.status(),
           requestPayload: payload,
@@ -452,7 +465,7 @@ test.describe('OWASP Juice Shop API Contract & Functional Suite', () => {
         const res = await request.delete(`${targetUrl}/api/BasketItems/${basketItemId}`, {
           headers: { Authorization: `Bearer ${authToken}` },
         });
-        const body = await res.json();
+        const body = await safeJson(res);
         setMeta({ statusCode: res.status(), responsePayload: body });
         expect(res.status()).toBe(200);
         addAssertion('BasketItem deleted');

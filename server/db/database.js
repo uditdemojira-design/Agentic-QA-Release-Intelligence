@@ -1,7 +1,11 @@
 import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { config } from '../config.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 let dbInstance = null;
 
@@ -26,6 +30,7 @@ export function getDb() {
 
   initializeSchema(dbInstance);
   seedDefaultSettings(dbInstance);
+  seedBaselineRunsIfEmpty(dbInstance);
 
   return dbInstance;
 }
@@ -227,6 +232,52 @@ function seedDefaultSettings(db) {
     }
   });
   tx();
+}
+
+/**
+ * Seeds the database with pre-recorded real verified Playwright & AI runs
+ * ONLY when workflow_runs is completely empty (e.g., fresh Render deployment).
+ * @param {import('better-sqlite3').Database} db
+ */
+function seedBaselineRunsIfEmpty(db) {
+  const count = db.prepare('SELECT COUNT(*) as c FROM workflow_runs').get().c;
+  if (count > 0) return;
+
+  const seedPath = path.join(__dirname, 'baseline_runs.json');
+  if (!fs.existsSync(seedPath)) return;
+
+  try {
+    const seed = JSON.parse(fs.readFileSync(seedPath, 'utf-8'));
+    const tableOrder = [
+      'workflow_runs',
+      'agent_logs',
+      'test_cases',
+      'test_executions',
+      'defects',
+      'approvals',
+      'release_decisions',
+      'ai_evaluations',
+      'bug_tickets',
+    ];
+
+    const tx = db.transaction(() => {
+      for (const table of tableOrder) {
+        const rows = seed[table];
+        if (!Array.isArray(rows) || rows.length === 0) continue;
+        const cols = Object.keys(rows[0]);
+        const placeholders = cols.map(() => '?').join(',');
+        const stmt = db.prepare(
+          `INSERT OR IGNORE INTO ${table} (${cols.join(',')}) VALUES (${placeholders})`
+        );
+        for (const row of rows) {
+          stmt.run(...cols.map((c) => row[c]));
+        }
+      }
+    });
+    tx();
+  } catch (err) {
+    console.warn('Baseline seed skipped:', err.message);
+  }
 }
 
 /**

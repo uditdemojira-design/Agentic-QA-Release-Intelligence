@@ -11,8 +11,12 @@ test.describe('OWASP Juice Shop E2E Customer Workflows', () => {
   test.afterEach(async ({ page }) => {
     const liveFile = process.env.QA_UI_LIVE_FILE;
     if (liveFile) {
-      const livePng = path.join(path.dirname(liveFile), 'live-latest.png');
-      await page.screenshot({ path: livePng }).catch(() => {});
+      const dir = path.dirname(liveFile);
+      const tmpPng = path.join(dir, 'live-latest.tmp.png');
+      const livePng = path.join(dir, 'live-latest.png');
+      await page.screenshot({ path: tmpPng }).then(() => {
+        fs.renameSync(tmpPng, livePng);
+      }).catch(() => {});
     }
   });
 

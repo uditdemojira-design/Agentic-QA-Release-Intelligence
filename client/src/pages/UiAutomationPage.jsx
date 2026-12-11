@@ -11,8 +11,7 @@ export function UiAutomationPage({ activeRunId, onRefreshDashboard, initialStatu
   const [statusFilter, setStatusFilter] = useState(initialStatusFilter || 'all');
   const [screenshotModal, setScreenshotModal] = useState(null);
   const [imgError, setImgError] = useState(false);
-  const [livePreviewTs, setLivePreviewTs] = useState(Date.now());
-  const [livePreviewError, setLivePreviewError] = useState(false);
+  const [livePreviewSrc, setLivePreviewSrc] = useState('');
   const [expandedLivePreview, setExpandedLivePreview] = useState(false);
 
   useEffect(() => {
@@ -41,12 +40,22 @@ export function UiAutomationPage({ activeRunId, onRefreshDashboard, initialStatu
   const isUiRunning = running || data?.run?.agent_states?.uiAutomation === 'Running';
 
   useEffect(() => {
+    setLivePreviewSrc('');
+  }, [activeRunId]);
+
+  useEffect(() => {
     if (!activeRunId || !isUiRunning) return;
+    const probeFrame = () => {
+      const nextUrl = `/api/artifacts/runs/${activeRunId}/ui/live-latest.png?t=${Date.now()}`;
+      const preloader = new window.Image();
+      preloader.onload = () => setLivePreviewSrc(nextUrl);
+      preloader.src = nextUrl;
+    };
+    probeFrame();
     const timer = setInterval(() => {
       load();
       onRefreshDashboard();
-      setLivePreviewTs(Date.now());
-      setLivePreviewError(false);
+      probeFrame();
     }, 1500);
     return () => clearInterval(timer);
   }, [activeRunId, isUiRunning]);
@@ -169,18 +178,18 @@ export function UiAutomationPage({ activeRunId, onRefreshDashboard, initialStatu
         </span>
       </div>
 
-      {isUiRunning && (
+      {(isUiRunning || livePreviewSrc) && (
         <div className="enterprise-card p-4">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-purple-300 flex items-center gap-2">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              Live Chromium Browser Preview
+              {isUiRunning && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {isUiRunning ? 'Live Chromium Browser Preview' : 'Last Captured Chromium Viewport'}
             </span>
             <div className="flex items-center gap-3">
               <span className="text-[11px] text-slate-400">
-                Updates automatically after each E2E step
+                {isUiRunning ? 'Updates automatically after each E2E step' : 'Execution completed'}
               </span>
-              {!livePreviewError && (
+              {livePreviewSrc && (
                 <button
                   type="button"
                   onClick={() => setExpandedLivePreview(true)}
@@ -191,12 +200,11 @@ export function UiAutomationPage({ activeRunId, onRefreshDashboard, initialStatu
               )}
             </div>
           </div>
-          {!livePreviewError ? (
+          {livePreviewSrc ? (
             <img
-              src={`/api/artifacts/runs/${activeRunId}/ui/live-latest.png?t=${livePreviewTs}`}
+              src={livePreviewSrc}
               alt="Live Chromium Viewport"
               onClick={() => setExpandedLivePreview(true)}
-              onError={() => setLivePreviewError(true)}
               className="w-full max-h-72 object-contain rounded-lg border border-slate-800 bg-black cursor-pointer hover:border-purple-500/40 transition-colors"
               title="Click to expand fullscreen"
             />
@@ -299,11 +307,13 @@ export function UiAutomationPage({ activeRunId, onRefreshDashboard, initialStatu
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <img
-              src={`/api/artifacts/runs/${activeRunId}/ui/live-latest.png?t=${livePreviewTs}`}
-              alt="Expanded Live Chromium Viewport"
-              className="w-full rounded-lg border border-slate-800 max-h-[82vh] object-contain bg-black"
-            />
+            {livePreviewSrc && (
+              <img
+                src={livePreviewSrc}
+                alt="Expanded Live Chromium Viewport"
+                className="w-full rounded-lg border border-slate-800 max-h-[82vh] object-contain bg-black"
+              />
+            )}
           </div>
         </div>
       )}

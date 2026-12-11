@@ -247,7 +247,10 @@ function seedBaselineRunsIfEmpty(db) {
   if (!fs.existsSync(seedPath)) return;
 
   try {
-    const seed = JSON.parse(fs.readFileSync(seedPath, 'utf-8'));
+    const raw = fs.readFileSync(seedPath, 'utf-8');
+    const resolvedTarget = (config.defaultTargetUrl || 'http://localhost:3000').replace(/\/$/, '');
+    const hydrated = raw.replace(/http:\/\/localhost:3000/g, resolvedTarget);
+    const seed = JSON.parse(hydrated);
     const tableOrder = [
       'workflow_runs',
       'agent_logs',

@@ -11,7 +11,7 @@ services:
       - key: PLAYWRIGHT_HEADLESS
         value: "true"
       - key: TARGET_APP_URL
-        value: "https://demo.owasp-juice.shop"
+        value: "https://juice-shop-latest-pe9b.onrender.com"
       - key: TARGET_ENVIRONMENT
         value: "render-cloud"
       - key: AI_PROVIDER

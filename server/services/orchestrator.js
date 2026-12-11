@@ -231,6 +231,14 @@ export async function executeApiTestingStage(runId) {
     throw new Error(`Workflow run ${runId} not found.`);
   }
 
+  const settings = getSettingsMap();
+  const effectiveTargetUrl =
+    run.target_url?.includes('localhost:3000') &&
+    settings.targetUrl &&
+    !settings.targetUrl.includes('localhost:3000')
+      ? settings.targetUrl
+      : run.target_url;
+
   try {
     clearRunTerminated(runId);
     updateRunState(runId, {
@@ -238,11 +246,11 @@ export async function executeApiTestingStage(runId) {
       currentStage: 'api_testing',
       agentStates: { apiTesting: 'Running' },
     });
-    logAgentEvent(runId, 'API Testing Agent', 'Running', `Executing Playwright API suite against ${run.target_url}...`);
+    logAgentEvent(runId, 'API Testing Agent', 'Running', `Executing Playwright API suite against ${effectiveTargetUrl}...`);
 
     const result = await runApiTestingAgent({
       runId,
-      targetUrl: run.target_url,
+      targetUrl: effectiveTargetUrl,
     });
 
     if (isRunTerminated(runId)) {
@@ -295,6 +303,14 @@ export async function executeUiAutomationStage(runId) {
     throw new Error(`Workflow run ${runId} not found.`);
   }
 
+  const settings = getSettingsMap();
+  const effectiveTargetUrl =
+    run.target_url?.includes('localhost:3000') &&
+    settings.targetUrl &&
+    !settings.targetUrl.includes('localhost:3000')
+      ? settings.targetUrl
+      : run.target_url;
+
   try {
     clearRunTerminated(runId);
     updateRunState(runId, {
@@ -302,11 +318,11 @@ export async function executeUiAutomationStage(runId) {
       currentStage: 'ui_automation',
       agentStates: { uiAutomation: 'Running' },
     });
-    logAgentEvent(runId, 'UI Automation Agent', 'Running', `Executing Playwright E2E UI suite against ${run.target_url}...`);
+    logAgentEvent(runId, 'UI Automation Agent', 'Running', `Executing Playwright E2E UI suite against ${effectiveTargetUrl}...`);
 
     const result = await runUiAutomationAgent({
       runId,
-      targetUrl: run.target_url,
+      targetUrl: effectiveTargetUrl,
     });
 
     if (isRunTerminated(runId)) {

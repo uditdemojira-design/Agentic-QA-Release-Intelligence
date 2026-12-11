@@ -151,10 +151,22 @@ export function ApiTestingPage({ activeRunId, onRefreshDashboard, initialStatusF
       </div>
 
       {filtered.length === 0 ? (
-        <EmptyState
-          title="No API Executions Found"
-          description="Click 'Execute API Suite' to run the 15+ Playwright REST API tests."
-        />
+        isApiRunning ? (
+          <div className="enterprise-card p-10 flex flex-col items-center justify-center text-center">
+            <Loader2 className="w-8 h-8 text-blue-400 animate-spin mb-3" />
+            <h3 className="text-base font-semibold text-slate-100 mb-1">
+              Playwright API Suite Running...
+            </h3>
+            <p className="text-xs text-slate-400 max-w-md">
+              Starting Playwright APIRequestContext against {data?.run?.target_url}. Live test rows will appear here automatically.
+            </p>
+          </div>
+        ) : (
+          <EmptyState
+            title="No API Executions Found"
+            description="Click 'Execute API Suite' to run the 15+ Playwright REST API tests."
+          />
+        )
       ) : (
         <div className="enterprise-card overflow-hidden">
           <div className="overflow-x-auto">

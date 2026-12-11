@@ -32,7 +32,7 @@ export async function runApiTestingAgent({ runId, targetUrl }) {
   const execResult = await executePlaywrightCommand({
     runId,
     args: [
-      'playwright',
+      'node_modules/@playwright/test/cli.js',
       'test',
       'automation/api/juice-shop.api.spec.js',
       '--config=playwright.config.js',
@@ -107,10 +107,10 @@ export async function runApiTestingAgent({ runId, targetUrl }) {
 
 function executePlaywrightCommand({ runId, args, env }) {
   return new Promise((resolve) => {
-    const child = spawn('npx', args, {
+    const child = spawn(process.execPath, args, {
       cwd: config.rootDir,
       env,
-      shell: true,
+      shell: false,
     });
     if (runId) registerRunProcess(runId, child);
 

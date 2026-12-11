@@ -39,7 +39,7 @@ export async function runUiAutomationAgent({ runId, targetUrl }) {
   const execResult = await executePlaywrightCommand({
     runId,
     args: [
-      'playwright',
+      'node_modules/@playwright/test/cli.js',
       'test',
       'automation/ui/juice-shop.ui.spec.js',
       '--config=playwright.config.js',
@@ -181,10 +181,10 @@ function toArtifactRelativeUrl(absPath) {
 
 function executePlaywrightCommand({ runId, args, env }) {
   return new Promise((resolve) => {
-    const child = spawn('npx', args, {
+    const child = spawn(process.execPath, args, {
       cwd: config.rootDir,
       env,
-      shell: true,
+      shell: false,
     });
     if (runId) registerRunProcess(runId, child);
 
